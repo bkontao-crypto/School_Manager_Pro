@@ -19,6 +19,10 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) { /* stockage indisponible */ } }
 };
 const session = { token: store.get('smp.token'), tenantId: store.get('smp.tenantId'), user: null };
+// Une déclaration « const » n'est pas exposée sur l'objet global : les scripts
+// complémentaires (shell.js, dashboards.js) lisent donc la session par ici.
+// Même référence : toute mise à jour de session.user reste visible.
+window.session = session;
 
 const ROLE_LABELS = { superadmin: 'Super administrateur', admin: 'Administrateur', gerant: 'Gérant', teacher: 'Enseignant', accountant: 'Comptable', staff: 'Personnel', parent: 'Parent', user: 'Utilisateur' };
 // Niveau d'accès au module (none / read / write) pour l'utilisateur connecté ; l'administrateur a tout.
@@ -2676,7 +2680,9 @@ async function startApp() {
   applyRoleNav();
   await loadIdentity();
   if (session.user.role === 'superadmin') { setActiveNav('platform-overview'); showView(); await openPlatform('platform-overview'); return; }
-  if (session.user.role === 'parent') { setActiveNav('portal'); showView(); await openPortal(); return; }
+  // Parent : le tableau de bord par profil sert d'accueil (bascule entre enfants) ;
+  // l'écran « Mes enfants » reste accessible depuis l'onglet dédié.
+  if (session.user.role === 'parent') { showDashboard(); await loadDashboard(); return; }
   showDashboard();
   await loadDashboard();
 }

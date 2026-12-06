@@ -20,9 +20,9 @@
 
 (function () {
   const TABS = [
-    { key: 'dashboard', label: 'Accueil', icon: 'fa-solid fa-house', modules: ['dashboard'] },
+    { key: 'dashboard', label: 'Accueil', icon: 'fa-solid fa-house', modules: ['dashboard', 'platform-overview'] },
     { key: 'events', label: 'Calendrier', icon: 'fa-regular fa-calendar-days', modules: ['events'] },
-    { key: 'students', label: 'Élèves', icon: 'fa-solid fa-user-graduate', modules: ['students'] },
+    { key: 'students', label: 'Élèves', icon: 'fa-solid fa-user-graduate', modules: ['students', 'portal'] },
     { key: 'messages', label: 'Messagerie', icon: 'fa-regular fa-comment-dots', modules: ['messages'] },
     { key: 'more', label: 'Plus', icon: 'fa-solid fa-ellipsis', modules: [] }
   ];
@@ -101,17 +101,16 @@
       if (!tab) return;
       if (tab.key === 'more') return openSheet();
       closeSheet();
-      if (tab.key === 'dashboard') {
-        // Retour à l'accueil : même chemin que le lien du menu latéral.
-        activate('dashboard');
-      } else {
-        // Onglets Calendrier / Élèves / Messagerie : le premier module visible.
-        const target = tab.modules.find((m) => {
-          const a = document.querySelector(`nav [data-module="${CSS.escape(m)}"]`);
-          return a && !a.classList.contains('hidden');
-        });
-        if (target) activate(target);
-      }
+      // Chaque onglet résout le premier module RÉELLEMENT accessible au rôle :
+      // un parent tombe sur « Mes enfants » (portail), un superadmin sur la
+      // vue d'ensemble de la plateforme. Aucun droit n'est contourné.
+      const target = tab.modules.find((m) => {
+        const a = document.querySelector(`nav [data-module="${CSS.escape(m)}"]`);
+        return a && !a.classList.contains('hidden');
+      });
+      if (target) activate(target);
+      // Retour à l'accueil générique (le tableau de bord par profil s'y affiche).
+      if (tab.key === 'dashboard' && typeof window.showDashboard === 'function' && target === 'dashboard') window.showDashboard();
     });
   }
 
@@ -120,7 +119,11 @@
     const key = active ? active.dataset.module : 'dashboard';
     document.querySelectorAll('[data-ds-tab]').forEach((btn) => {
       const tab = TABS.find((t) => t.key === btn.dataset.dsTab);
+      // Un parent qui consulte « Mes enfants » reste sur l'onglet Élèves, etc.
       const on = tab && (tab.key === key || (tab.modules || []).includes(key));
+      if (on && tab.key === 'students' && key === 'portal') {
+        document.querySelectorAll('[data-ds-tab="students"] span').forEach((s) => { s.textContent = 'Enfants'; });
+      }
       btn.classList.toggle('is-active', !!on);
       if (on) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
     });
