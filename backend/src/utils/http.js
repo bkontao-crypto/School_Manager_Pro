@@ -45,7 +45,10 @@ const PG_ERRORS = {
   '23502': [400, 'Un champ obligatoire est manquant.'],
   '22P02': [400, 'Identifiant ou format invalide.'],
   '22003': [400, 'Valeur numérique hors limites.'],
-  '22001': [400, 'Texte trop long.']
+  '22001': [400, 'Texte trop long.'],
+  // Schéma incomplet : la base n'a pas reçu toutes les migrations. Message explicite plutôt qu'un 500 opaque.
+  '42P01': [503, 'Base de données non à jour : une table requise est absente. Appliquez les migrations (npm run migrate) avant de démarrer l\'application.'],
+  '42703': [503, 'Base de données non à jour : une colonne requise est absente. Appliquez les migrations (npm run migrate) avant de démarrer l\'application.']
 };
 
 // eslint-disable-next-line no-unused-vars

@@ -601,6 +601,9 @@ async function loadDashboard() {
   loadBanner();
   try {
     const d = (await get('/api/stats/dashboard')).data;
+    // L'utilisateur a pu quitter le tableau de bord pendant le chargement :
+    // les éléments ci-dessous n'existent alors plus (null) et l'écriture échouait.
+    if (!document.getElementById('metric-students')) return;
     schoolName = d.school_name || null;
     if (!lastBannerMeta || !lastBannerMeta.title) applyBannerMeta(lastBannerMeta || {});
     const t = d.trends || {};
@@ -632,10 +635,11 @@ async function loadDashboard() {
       ? d.recent_activity.map((a) => `<div class="flex items-start gap-3 border-b border-slate-100 pb-2.5 last:border-0"><span class="mt-0.5 w-7 h-7 rounded-lg bg-blue-50 text-royal-600 flex items-center justify-center text-xs shrink-0"><i class="fa-solid fa-circle-check"></i></span><div class="min-w-0"><p class="text-ink font-medium truncate">${escapeHtml(activityText(a))}</p><p class="text-xs text-slate-400">${escapeHtml(a.user_name || 'Système')} · ${relTime(a.created_at)}</p></div></div>`).join('')
       : '<p>Aucune activité enregistrée pour le moment.</p>';
   } catch (e) {
-    ['metric-students', 'metric-teachers', 'metric-classes', 'metric-grades', 'metric-attendance', 'metric-payments'].forEach((id) => { $(id).textContent = 'N/D'; });
-    $('payments-chart').innerHTML = `<p class="h-full flex items-center justify-center text-sm text-red-500 text-center px-6">${escapeHtml(e.message)}</p>`;
-    $('recent-payments').innerHTML = '<tr><td colspan="5" class="py-6 text-center text-red-500">Impossible de charger les paiements.</td></tr>';
-    $('recent-activities').innerHTML = '<p class="text-red-500">Impossible de charger les activités.</p>';
+    if (!document.getElementById('metric-students')) return;
+    ['metric-students', 'metric-teachers', 'metric-classes', 'metric-grades', 'metric-attendance', 'metric-payments'].forEach((id) => { const el = $(id); if (el) el.textContent = 'N/D'; });
+    const pc = $('payments-chart'); if (pc) pc.innerHTML = `<p class="h-full flex items-center justify-center text-sm text-red-500 text-center px-6">${escapeHtml(e.message)}</p>`;
+    const rp = $('recent-payments'); if (rp) rp.innerHTML = '<tr><td colspan="5" class="py-6 text-center text-red-500">Impossible de charger les paiements.</td></tr>';
+    const ra = $('recent-activities'); if (ra) ra.innerHTML = '<p class="text-red-500">Impossible de charger les activités.</p>';
   }
 }
 
@@ -884,16 +888,21 @@ async function openModule(key, opts = {}) {
 
   async function refresh() {
     const tbody = $('module-rows'), count = $('module-count'), err = $('module-error');
+    // L'écran a pu être remplacé pendant un chargement : on n'écrit jamais dans un DOM détaché.
+    if (!tbody || !count || !err) return;
+    const gone = () => !document.body.contains(tbody);
     tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-slate-400">Chargement…</td></tr>`; err.textContent = '';
     const join = cfg.endpoint.includes('?') ? '&' : '?';
     try {
       const res = await get(`${cfg.endpoint}${join}limit=${PAGE}&offset=${listState.offset}${listState.q ? `&q=${encodeURIComponent(listState.q)}` : ''}`);
+      if (gone()) return;
       const data = rows(res), total = res.meta ? res.meta.total : data.length;
       count.textContent = `${fmtNumber(total)} enregistrement(s)`;
       $('page-info').textContent = total ? `${listState.offset + 1}–${listState.offset + data.length} sur ${fmtNumber(total)}` : '';
       $('page-prev').disabled = listState.offset === 0;
       $('page-next').disabled = listState.offset + data.length >= total;
       const myPending = key === 'grades' ? Object.fromEntries(rows(await get('/api/grades/corrections/mine')).map((c) => [c.grade_id, c.id])) : {};
+      if (gone()) return;
       tbody.innerHTML = data.length ? data.map((item) => `<tr class="border-b border-slate-100 hover:bg-slate-50/70">${cfg.columns.map(([k, , fmt]) => `<td class="py-3 px-3 first:pl-4 text-slate-700 whitespace-nowrap">${renderCell(item[k], fmt)}</td>`).join('')}${key === 'students'
         ? `<td class="py-3 pr-2 whitespace-nowrap"><button type="button" data-act="profile" data-id="${escapeHtml(item.id)}" class="text-emerald-700 hover:underline mr-3">Dossier</button>${writable ? `<button type="button" data-act="edit" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline mr-3">Modifier</button><button type="button" data-act="delete" data-id="${escapeHtml(item.id)}" class="text-red-600 hover:underline">Supprimer</button>` : ''}</td>` : key === 'payments' ? `<td class="py-3 pr-2">${item.status === 'paye' ? `<button type="button" data-act="receipt" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline"><i class="fa-solid fa-file-pdf mr-1"></i>Reçu</button>` : ''}</td>` : key === 'documents' ? `<td class="py-3 pr-2 whitespace-nowrap">${item.original_name ? `<button type="button" data-act="download" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline mr-3">Télécharger</button>` : ''}${writable && !item.original_name ? `<button type="button" data-act="upload" data-id="${escapeHtml(item.id)}" class="text-emerald-700 hover:underline">Joindre un fichier</button>` : ''}</td>` : key === 'grades' ? `<td class="py-3 pr-2 whitespace-nowrap">${item.status === 'saisie' && session.user.role === 'admin' ? `<button type="button" data-act="validate" data-id="${escapeHtml(item.id)}" class="text-emerald-700 hover:underline mr-3">Valider</button><button type="button" data-act="cancel" data-id="${escapeHtml(item.id)}" class="text-red-600 hover:underline">Annuler</button>` : ''}${item.status === 'validee' && writable ? (myPending[item.id] ? `<button type="button" data-act="withdraw" data-id="${escapeHtml(item.id)}" data-cid="${escapeHtml(myPending[item.id])}" class="text-slate-600 hover:underline">Retirer ma demande</button>` : `<button type="button" data-act="correct" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline">Corriger</button>`) : ''}</td>` : ''}</tr>`).join('')
         : `<tr><td colspan="${colSpan}" class="py-8 text-center text-slate-400">Aucun enregistrement.</td></tr>`;
@@ -966,7 +975,10 @@ async function openModule(key, opts = {}) {
           }
         };
       }
-    } catch (e) { count.textContent = 'Indisponible'; $('page-info').textContent = ''; tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-red-500">Impossible de charger les données.</td></tr>`; err.textContent = e.message; }
+    } catch (e) {
+      if (gone()) return;
+      count.textContent = 'Indisponible'; $('page-info').textContent = ''; tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-red-500">Impossible de charger les données.</td></tr>`; err.textContent = e.message;
+    }
   }
   async function add() {
     const ok = await formModal({ title: `Ajouter — ${cfg.title.toLowerCase()}`, fields: cfg.fields, onSubmit: (v) => api('POST', cfg.endpoint, v) });
@@ -1076,17 +1088,18 @@ async function openTimetable(opts = {}) {
   syncMode();
 
   async function draw() {
-    const grid = $('tt-grid'); $('tt-error').textContent = '';
+    const grid = $('tt-grid'); if (!grid) return; $('tt-error').textContent = '';
     const byTeacher = ttState.mode === 'teacher';
     if (!byTeacher && !ttState.classId) { grid.innerHTML = '<p class="p-4 text-slate-400">Créez d’abord une classe pour planifier ses cours.</p>'; return; }
     if (byTeacher && !ttState.teacherId) { grid.innerHTML = '<p class="p-4 text-slate-400">Aucun enseignant enregistré.</p>'; return; }
     grid.innerHTML = '<p class="p-4 text-slate-400">Chargement…</p>';
     try {
       const slots = rows(await get(`/api/timetable?${byTeacher ? `teacher_id=${encodeURIComponent(ttState.teacherId)}` : `class_id=${encodeURIComponent(ttState.classId)}`}&limit=200`));
+      if (!document.body.contains(grid)) return;
       const days = DAYS.filter(([n]) => n <= 6 || slots.some((x) => x.day_of_week === n));
       grid.innerHTML = `<div class="grid gap-3" style="grid-template-columns: repeat(${days.length}, minmax(140px, 1fr));">${days.map(([n, name]) => `<div><h4 class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">${name}</h4><div class="space-y-2">${
         slots.filter((x) => x.day_of_week === n).map((x) => `<div class="rounded-xl border border-blue-100 bg-blue-50/60 p-2.5 text-xs"><p class="font-bold text-blue-700">${escapeHtml(x.start_time)} – ${escapeHtml(x.end_time)}</p><p class="font-semibold text-slate-800 mt-0.5">${escapeHtml(x.subject)}</p><p class="text-slate-500">${byTeacher ? escapeHtml(x.class_name || '') : escapeHtml(x.teacher_name || 'Enseignant non précisé')}${x.room ? ` · ${escapeHtml(x.room)}` : ''}</p>${writable ? `<button type="button" data-del="${escapeHtml(x.id)}" class="mt-1 text-red-600 hover:underline">Supprimer</button>` : ''}</div>`).join('') || '<p class="text-xs text-slate-300">—</p>'}</div></div>`).join('')}</div>`;
-    } catch (e) { grid.innerHTML = ''; $('tt-error').textContent = e.message; }
+    } catch (e) { if (!document.body.contains(grid)) return; grid.innerHTML = ''; $('tt-error').textContent = e.message; }
   }
   sel.addEventListener('change', () => { ttState.classId = sel.value; draw(); });
   tsel.addEventListener('change', () => { ttState.teacherId = tsel.value; draw(); });
@@ -1227,6 +1240,7 @@ async function openDiscipline() {
 
   const paint = (data) => {
     const tbody = $('disc-rows');
+    if (!tbody) return;
     $('disc-empty').classList.toggle('hidden', data.length > 0);
     tbody.innerHTML = data.map((d) => `<tr class="border-b border-slate-100 hover:bg-slate-50/70">
       <td class="py-3 px-3 first:pl-4 whitespace-nowrap text-slate-700">${displayDate(d.occurred_on)}</td>
@@ -1632,8 +1646,9 @@ async function openSettings() {
     if (!box) return;
     try {
       const list = rows(await get('/api/grades/corrections'));
+      if (!document.body.contains(box)) return;
       box.innerHTML = list.length ? list.map((c) => `<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2"><span><strong>${escapeHtml(c.student_name)}</strong> · ${escapeHtml(c.subject)} : ${escapeHtml(String(c.old_score))} → <strong>${escapeHtml(String(c.new_score))}</strong> <span class="text-slate-500">par ${escapeHtml(c.requested_by_name)} — « ${escapeHtml(c.reason)} »</span></span><span class="flex gap-3">${c.requested_by === session.user.id ? `<button type="button" data-correction-withdraw="${escapeHtml(c.id)}" class="text-slate-600 hover:underline">Retirer ma demande</button>` : `<button type="button" data-correction-approve="${escapeHtml(c.id)}" class="text-emerald-700 hover:underline">Approuver</button><button type="button" data-correction-reject="${escapeHtml(c.id)}" class="text-red-600 hover:underline">Refuser</button>`}</span></div>`).join('') : '<p class="text-slate-400">Aucune demande en attente.</p>';
-    } catch (e) { box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
+    } catch (e) { if (document.body.contains(box)) box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
   }
   if ($('corrections-list')) $('corrections-list').addEventListener('click', async (ev) => {
     const ap = ev.target.closest('[data-correction-approve]');
@@ -1653,10 +1668,12 @@ async function openSettings() {
   loadCorrections();
   async function loadPeriods() {
     const box = $('periods-list');
+    if (!box) return;
     try {
       const list = rows(await get('/api/periods?limit=50'));
+      if (!document.body.contains(box)) return;
       box.innerHTML = list.length ? list.map((p) => `<div class="flex items-center justify-between border-b border-slate-100 pb-2"><span><strong>${escapeHtml(p.name)}</strong> <span class="text-slate-500">du ${displayDate(p.start_date)} au ${displayDate(p.end_date)}</span></span><span class="flex items-center gap-3">${p.closed_at ? `<span class="text-xs font-semibold text-amber-700">Clôturée</span>${canReopen ? `<button type="button" data-period-reopen="${escapeHtml(p.id)}" class="text-blue-600 hover:underline">Rouvrir</button>` : ''}` : `${isAdmin ? `<button type="button" data-period-close="${escapeHtml(p.id)}" class="text-blue-600 hover:underline">Clôturer</button><button type="button" data-period-del="${escapeHtml(p.id)}" class="text-red-600 hover:underline">Supprimer</button>` : ''}`}</span></div>`).join('') : '<p class="text-slate-400">Aucune période définie.</p>';
-    } catch (e) { box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
+    } catch (e) { if (document.body.contains(box)) box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
   }
   if ($('period-add')) $('period-add').addEventListener('click', async () => {
     if (await formModal({ title: 'Ajouter une période', fields: [{ name: 'name', label: 'Nom (ex. Trimestre 1)', required: true }, { name: 'start_date', label: 'Début', type: 'date', required: true }, { name: 'end_date', label: 'Fin', type: 'date', required: true }], onSubmit: (v) => api('POST', '/api/periods', v) })) { toast('Période ajoutée.'); loadPeriods(); }
@@ -1687,10 +1704,12 @@ async function openSettings() {
   let users = [];
   async function loadUsers() {
     const tbody = $('users-rows');
+    if (!tbody) return;
     try {
       users = rows(await get('/api/users?limit=200'));
+      if (!document.body.contains(tbody)) return;
       tbody.innerHTML = users.map((u) => `<tr class="border-b border-slate-100"><td class="py-2.5 pr-3">${escapeHtml(u.full_name)}</td><td class="py-2.5 pr-3">${escapeHtml(u.email)}</td><td class="py-2.5 pr-3">${escapeHtml(ROLE_LABELS[u.role] || u.role)}</td><td class="py-2.5 pr-3 text-slate-500">${u.last_login_at ? new Date(u.last_login_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'Jamais'}</td><td class="py-2.5 pr-3">${u.is_active ? '<span class="text-emerald-700">Actif</span>' : '<span class="text-slate-400">Désactivé</span>'}</td><td class="py-2.5 text-right whitespace-nowrap">${u.id === session.user.id ? '<span class="text-xs text-slate-400">Vous</span>' : `${u.role === 'parent' ? '' : `<button type="button" data-user-role="${escapeHtml(u.id)}" class="text-blue-600 hover:underline mr-3">Rôle</button>`}<button type="button" data-user-pwd="${escapeHtml(u.id)}" class="text-blue-600 hover:underline mr-3">Mot de passe</button><button type="button" data-user-toggle="${escapeHtml(u.id)}" class="${u.is_active ? 'text-red-600' : 'text-emerald-700'} hover:underline">${u.is_active ? 'Désactiver' : 'Réactiver'}</button>`}</td></tr>`).join('');
-    } catch (e) { tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-red-500">${escapeHtml(e.message)}</td></tr>`; }
+    } catch (e) { if (document.body.contains(tbody)) tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-red-500">${escapeHtml(e.message)}</td></tr>`; }
   }
   if (isAdmin) {
     get('/api/settings/grading').then((d) => { $('grading-scale').value = String(d.data.grade_scale_max); }).catch(() => {});

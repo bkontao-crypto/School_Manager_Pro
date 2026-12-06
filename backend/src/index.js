@@ -180,6 +180,31 @@ if (require.main === module) {
   });
   require('./utils/reminders').startScheduler();
 
+  // Garde-fou de démarrage : prévient immédiatement si le schéma est incomplet,
+  // au lieu de laisser chaque écran renvoyer « Erreur interne du serveur ».
+  (async () => {
+    try {
+      const r = await db.query("SELECT to_regclass('public.schema_migrations') AS t");
+      if (!r.rows[0].t) {
+        console.warn('[schéma] table schema_migrations absente : aucune migration appliquée. Lancez « npm run migrate ».');
+        return;
+      }
+      const applied = await db.query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1');
+      const last = applied.rows[0] && applied.rows[0].version;
+      const fs = require('fs');
+      const dir = path.join(__dirname, '../../database/migrations');
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+      const expected = files[files.length - 1];
+      if (last !== expected) {
+        console.warn(`[schéma] base non à jour : dernière migration appliquée = ${last || 'aucune'}, attendue = ${expected}. Lancez « npm run migrate ».`);
+      } else {
+        console.log(`[schéma] à jour (${last}).`);
+      }
+    } catch (e) {
+      console.warn('[schéma] vérification impossible :', e.message);
+    }
+  })();
+
   let closing = false;
   const shutdown = (signal) => {
     if (closing) return;
