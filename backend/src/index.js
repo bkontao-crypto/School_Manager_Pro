@@ -49,6 +49,8 @@ function buildApi() {
   platformRouter.use(require('./modules/platformBanner'));
   platformRouter.use(require('./modules/platformMail'));
   platformRouter.use(require('./modules/platform'));
+  // Tableau de bord du superadmin (additif 2026-12) : agrégats de plateforme uniquement.
+  platformRouter.use('/stats', require('./modules/statsHome'));
   api.use('/platform', platformRouter);
 
   // Routes métier : l'établissement vient uniquement du jeton ; le superadmin n'y a pas accès.
@@ -58,7 +60,8 @@ function buildApi() {
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {
       const ok = req.path.startsWith('/portal') || req.path.startsWith('/help')
-        || (req.method === 'GET' && (req.path.startsWith('/settings') || req.path.startsWith('/events')));
+        || (req.method === 'GET' && (req.path.startsWith('/settings') || req.path.startsWith('/events')
+             || req.path.startsWith('/stats/home')));
       if (!ok) return res.status(403).json({ error: 'Accès réservé au portail parent.', code: 'parent_portal_only' });
     }
     next();
@@ -82,6 +85,8 @@ function buildApi() {
   scoped.use('/notifications', gateRead('notifications'), require('./modules/notifications'));
   scoped.use('/hr', gateRead('hr'), require('./modules/hr'));
   scoped.use('/stats', require('./modules/stats'));
+  // Tableau de bord multi-profils (additif 2026-12) : /api/stats/home.
+  scoped.use('/stats', require('./modules/statsHome'));
   scoped.use('/library', gateRead('library'), require('./modules/library'));
   scoped.use('/canteen', gateRead('canteen'), require('./modules/canteen'));
   scoped.use('/transport', gateRead('transport'), require('./modules/transport'));
