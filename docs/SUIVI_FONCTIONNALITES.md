@@ -1,9 +1,9 @@
 # Suivi des fonctionnalités partielles et non faites — SCHOOL MANAGER PRO
 
-**Dernière mise à jour :** 2026-12-06 (Lot A) — **Version du dépôt :** 2.22.0 — **Référentiel :** Ordonnance générale v1.1 + Avenant n°1  
+**Dernière mise à jour :** 2026-12-06 (Lot B) — **Version du dépôt :** 2.22.0 — **Référentiel :** Ordonnance générale v1.1 + Avenant n°1  
 **Sources :** README, ROADMAP_SUIVI, ETAT_ACTUEL, AUDIT_SUIVI du dépôt et lecture du code des modules concernés.
 
-**Statut de ce fichier :** suivi de référence des fonctionnalités partielles et non faites. Décisions du commanditaire (06/12/2026) : ce fichier est joint à chaque livraison, avec les fonctionnalités effectuées mises à jour ; à chaque réponse, un lot est mis en place effectivement.
+**Statut de ce fichier :** suivi de référence des fonctionnalités partielles et non faites. Décisions du commanditaire (06/12/2026) : ce fichier est joint à chaque livraison, avec les fonctionnalités effectuées mises à jour ; à chaque réponse, un lot est mis en place effectivement ; le pourcentage estimé de la tâche effectuée est indiqué en première position de chaque réponse.
 
 ## Méthode de calcul du taux de réalisation
 
@@ -12,6 +12,7 @@
 - Statuts d'une sous-tâche : **Faite** (vérifiée : test exécuté avec résultat, ou fonctionnement constaté), **Développée** (code écrit et poussé, non testé : ne compte pas dans le taux), **À faire**.
 - Le code livré par l'agent n'est « Développé » qu'après relecture ; il ne devient « Faite » qu'après exécution des tests sur la machine du commanditaire, résultats communiqués.
 - Les fonctionnalités « non documentées » sont à 0 % par défaut : elles peuvent exister en partie dans le code, à vérifier.
+- Le pourcentage placé en tête de chaque réponse est une estimation de l'achèvement de la tâche demandée (code, documentation), distincte du taux vérifié ci-dessous.
 
 ## 1. Tableau récapitulatif — fonctionnalités partielles
 
@@ -20,7 +21,7 @@
 | 1 | Paiement en ligne Orange Money / Moov Money | 1 / 5 | **20 %** | 0 | ██░░░░░░░░ |
 | 2 | Notifications SMS / WhatsApp / e-mail | 5 / 8 | **63 %** | 0 | ██████░░░░ |
 | 3 | E-mails (SMTP) | 3 / 6 | **50 %** | 0 | █████░░░░░ |
-| 4 | Permissions et profils | 2 / 8 | **25 %** | 0 | ██░░░░░░░░ |
+| 4 | Permissions et profils | 2 / 10 | **20 %** | **2** | ██░░░░░░░░ |
 | 5 | Messagerie interne | 2 / 8 | **25 %** | 0 | ██░░░░░░░░ |
 | 6 | RH, bibliothèque, cantine, transport, stocks, documents | 6 / 13 | **46 %** | 0 | ████░░░░░░ |
 | 7 | Affichage mobile et tablette | 4 / 7 | **57 %** | 0 | █████░░░░░ |
@@ -31,10 +32,10 @@
 | 12 | Délibération et conseil de classe | 2 / 7 | **29 %** | 0 | ██░░░░░░░░ |
 | 13 | Emploi du temps intelligent | 4 / 8 | **50 %** | 0 | █████░░░░░ |
 | 14 | Multi-établissements (groupes scolaires) | 1 / 6 | **17 %** | 0 | █░░░░░░░░░ |
-| 15 | **Contrat et licence (Lot A)** | 0 / 12 | **0 %** | **7** | ░░░░░░░░░░ |
-| | **Total des fonctionnalités partielles** | **42 / 118** | **36 %** | **7** | ███░░░░░░░ |
+| 15 | Contrat et licence (Lot A) | 0 / 12 | **0 %** | **7** | ░░░░░░░░░░ |
+| | **Total des fonctionnalités partielles** | **42 / 120** | **35 %** | **9** | ███░░░░░░░ |
 
-Le total baisse de 40 % à 36 % parce que la fonctionnalité 15, ajoutée avec le Lot A, est à 0 % vérifié : 7 sous-tâches sont développées mais pas encore testées.
+Le total baisse de 36 % à 35 % parce que la fonctionnalité 4 passe de 8 à 10 sous-tâches (les droits par action sont détaillés) alors que rien n'est encore vérifié.
 
 ## 2. Tableau récapitulatif — fonctionnalités pas faites
 
@@ -99,17 +100,21 @@ Note : le paiement en ligne réel figure dans le tableau des fonctionnalités pa
 | SMTP d'établissement réel testé | À faire |
 | Relance de file ouverte aux établissements | À faire |
 
-### 4. Permissions et profils — 25 % (2 / 8)
+### 4. Permissions et profils — 20 % (2 / 10), 2 développées non testées
+
+Branche `lot-a-contrat-licence`. Détail du lot B : `docs/LOT_B_DROITS_PAR_ACTION.md`.
 
 | Sous-tâche | Statut |
 |---|---|
 | Matrice par module et par rôle (relue dans le code le 06/12/2026) | Faite |
 | Rôle parent à accès fixe (relu dans le code) | Faite |
+| Registre de droits par action et API de réglage par l'administrateur | Développée |
+| Annulation d'un paiement avec motif obligatoire et droit dédié | Développée |
+| Autres actions sensibles branchées (valider, exporter, supprimer, approuver) | À faire |
 | 19 profils de l'ordonnance | À faire |
 | Profils personnalisés | À faire |
-| Droits par action (valider, exporter, annuler…) | À faire |
 | Droits par classe, niveau ou période | À faire |
-| Validation hiérarchique | À faire |
+| Validation hiérarchique (demande puis approbation) | À faire |
 | Retrait de l'accès lecture historique du rôle « user » | À faire |
 
 Les droits limités au contrat (Art. 9) sont suivis dans la fonctionnalité 15.
@@ -269,7 +274,8 @@ Branche `lot-a-contrat-licence`. Détail : `docs/LOT_A_CONTRAT_LICENCE.md`.
 - ROADMAP_SUIVI n'est pas alignée sur les 19 phases ; aucun pourcentage par phase n'est donné ici.
 - Le taux global ci-dessus ne concerne que les fonctionnalités partielles ; il n'est pas l'avancement du projet.
 - Procédure en conflit : ZIP à chaque réponse et format du compte rendu (Avenant n°1 contre ancienne procédure) : arbitrage en attente.
-- Lot A : des tests d'intégration existants (`api.test.js`, 188 Ko, non relu) peuvent attendre l'ancien refus 403 d'une licence expirée ; ils sont à identifier à la première exécution.
+- Lots A et B : des tests d'intégration existants (`api.test.js`, 188 Ko, non relu) peuvent échouer (licence expirée jadis refusée en 403 ; colonnes de la migration 037 dans la liste des paiements). À identifier à la première exécution.
+- Le lot B repose sur le lot A (branche commune) : les deux migrations (036, 037) sont à appliquer ensemble sur une copie de la base.
 
 ## 5. Règle de mise à jour
 
