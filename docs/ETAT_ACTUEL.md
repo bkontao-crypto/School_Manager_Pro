@@ -1,30 +1,24 @@
 # État actuel — SCHOOL MANAGER PRO
-**Date :** 2026-12-06 — **Branche documentaire :** `docs-directive-tokens` (créée à partir de `refonte-ui-phase1`) — **Dernier état de code documenté :** 2026-11-21, branche `refonte-ui-phase1`, PR #3 fusionnée dans `main` le 2026-11-21 (commit de fusion `8c59246`)
+**Date :** 2026-12-06 — **Branche de travail :** `lot-a-contrat-licence` (issue de `docs-directive-tokens`, elle-même issue de `refonte-ui-phase1`) — **Dernier état de code vérifié :** 2026-11-21, PR #3 fusionnée dans `main` (commit `8c59246`)
 
-## Dernière intervention (documentaire, aucun code modifié)
-Mise en place du suivi des fonctionnalités partielles et non faites avec taux de réalisation : `docs/SUIVI_FONCTIONNALITES.md`. `PROCEDURE_AGENT.md` et `ROADMAP_SUIVI.md` y renvoient. Ce suivi est joint à chaque livraison (décision du commanditaire du 2026-12-06). Aucun test exécuté lors de cette intervention.
+## Dernière intervention : Lot A, contrat et licence (code développé, NON testé)
+Modules limités au contrat (Art. 9), modules de pack copiés à l'attribution (Art. 7), licence expirée en consultation seule, statuts essai et résilié, `GET /api/license`, API superadmin des modules, migration 036, tests unitaires `tests/unit/license-contract.test.js`. Détail, procédure de vérification et retour arrière : `docs/LOT_A_CONTRAT_LICENCE.md`. Suivi chiffré : `docs/SUIVI_FONCTIONNALITES.md` (fonctionnalité 15).
 
-## Dernière phase de code terminée et vérifiée (état du 2026-11-21)
-Modules financiers, premier périmètre : factures familiales, affectation des paiements, PDF de facture et envoi aux responsables (migration 035, API /api/invoices, onglet Finances › Factures). Détail : `RAPPORT_TESTS_PHASE1.md` section 19.
+## À exécuter par le commanditaire avant de déclarer le lot « Testé »
+`npm run backup`, `npm test`, `npm run migrate` sur une copie de la base, `npm run test:integration`, puis les 3 vérifications manuelles de la fiche. Communiquer les résultats et la liste des tests d'intégration en échec (ceux qui supposaient qu'une licence expirée refuse la connexion).
 
-## Tests exécutés (déclarés au 2026-11-21, non rejoués le 2026-12-06)
-- Unitaires : 32/32
-- Intégration (PostgreSQL de test, migrations rejouées) : 122/122
-- Recettes navigateur : phase1 18/18, messagerie 9/9, factures 10/10
+## Tests déclarés au 2026-11-21 (non rejoués depuis)
+- Unitaires : 32/32 ; intégration : 122/122 ; recettes navigateur : phase1 18/18, messagerie 9/9, factures 10/10.
 
 ## Problèmes ouverts
-- Déploiement Render : après fusion, exécuter `npm run migrate` sur la base de production (migrations 035 et suivantes) ; Render suit `main`. État réel du déploiement non vérifié le 2026-12-06.
+- Déploiement Render : après fusion, exécuter `npm run migrate` sur la base de production ; Render suit `main`. État réel non vérifié le 2026-12-06. Ne pas fusionner le lot A dans `main` avant vérification.
 - Branche `retrait-audit-cookies-traceurs` : décision de fusion en attente.
-- Procédure : l'Avenant n°1 (ZIP et feuille de route à chaque réponse, pourcentages) et l'ancienne procédure (ZIP en fin de phase) divergent ; seul le suivi des fonctionnalités est tranché. ZIP et format du compte rendu : arbitrage en attente.
-- Isolation : schéma par client (mémoire du projet) ou clés composites (README) : à trancher et documenter.
-- Quota « contacts / responsables » non défini dans le modèle de contrat.
-- « Aide & Support » : pas d'implémentation (affiché « À venir »).
-- Police Poppins : choix provisoire, à confirmer.
-- Messages de champ : vérifiés sur élève, paiement, notes, classes et présences. Enseignants, bibliothèque et stocks vérifiés aussi.
-- Tablettes réelles : non vérifiées (émulation Chromium 768 et 1024 px uniquement).
-- Factures : SMTP d’établissement réel non testé ; la relance de la file est réservée au superadmin.
-- Paiement en ligne Orange Money / Moov Money : non configuré (voir `ROADMAP_SUIVI.md`).
-- `docs/SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` : non régénéré depuis la phase 2 (sur demande uniquement) ; suppression ou remplacement à décider.
+- Procédure : ZIP à chaque réponse et format du compte rendu (Avenant n°1 contre ancienne procédure) : arbitrage en attente. Le suivi des fonctionnalités et un lot par réponse sont tranchés.
+- Isolation : schéma par client (mémoire du projet) ou clés composites (README) : le code utilise `tenant_id` ; à documenter.
+- Quota « contacts / responsables » non défini ; « Aide & Support » non implémenté ; police Poppins à confirmer ; tablettes réelles non vérifiées.
+- Factures : SMTP d'établissement réel non testé ; relance de file réservée au superadmin.
+- Paiement en ligne Orange Money / Moov Money non configuré.
+- `docs/SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` : non régénéré depuis la phase 2 ; suppression à confirmer par le commanditaire.
 
 ## Prochaine tâche
-Arbitrage des points de procédure ci-dessus, puis AUDITER [rôles et permissions] (fonctionnalité 4 du suivi), ou autre tâche prioritaire à votre choix.
+Résultats des vérifications du lot A, puis Lot B (permissions : droits par action et validation hiérarchique).
