@@ -2406,6 +2406,106 @@ if (!TEST_URL) {
       });
     });
 
+    // ---------------------------------------------------------------- Présences hors connexion (§8.5)
+    describe('Présences hors connexion : synchronisation et conflits', () => {
+      let cls; let s1; let s2;
+
+      before(async () => {
+        cls = (await api('POST', '/api/classes', { token: tokens.adminA, body: { name: 'Hors ligne 5e B' } })).json.data.id;
+        s1 = (await api('POST', '/api/students', { token: tokens.adminA, body: { matricule: 'HL-001', first_name: 'Moussa', last_name: 'Diarra', class_id: cls } })).json.data.id;
+        s2 = (await api('POST', '/api/students', { token: tokens.adminA, body: { matricule: 'HL-002', first_name: 'Fanta', last_name: 'Coulibaly', class_id: cls } })).json.data.id;
+      });
+
+      it('applique un lot, rejoue sans doublon et journalise le lot', async () => {
+        const c1 = require('crypto').randomUUID();
+        const c2 = require('crypto').randomUUID();
+        const entries = [
+          { client_id: c1, student_id: s1, class_id: cls, date: '2026-11-03', status: 'present', observed_at: '2026-11-03T07:55:00Z' },
+          { client_id: c2, student_id: s2, class_id: cls, date: '2026-11-03', status: 'absent', observed_at: '2026-11-03T07:56:00Z' }
+        ];
+        const r = await api('POST', '/api/attendances/sync', { token: tokens.teacherA, body: { entries } });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.data.applied, 2);
+        assert.equal(r.json.data.conflict, 0);
+        assert.equal(r.json.data.rejected, 0);
+
+        // Rejeu du MÊME lot (le téléphone n'a pas reçu la réponse) : rien de neuf en base.
+        const again = await api('POST', '/api/attendances/sync', { token: tokens.teacherA, body: { entries } });
+        assert.equal(again.status, 200);
+        assert.equal(again.json.data.applied, 2);
+        assert.ok(again.json.data.results.every((x) => x.replayed === true));
+
+        const list = await api('GET', `/api/attendances?class_id=${cls}&date=2026-11-03`, { token: tokens.adminA });
+        assert.equal(list.json.meta.total, 2);
+
+        // Le lot est journalisé et visible dans l'état de synchronisation.
+        const status = await api('GET', '/api/attendances/sync/status', { token: tokens.adminA });
+        assert.equal(status.json.data.length, 2);
+        assert.equal(status.json.data[0].entries_total, 2);
+        assert.equal(status.json.data[0].entries_applied, 2);
+      });
+
+      it('refuse un lot d’un autre établissement et les entrées invalides', async () => {
+        const r = await api('POST', '/api/attendances/sync', {
+          token: tokens.adminB,
+          body: { entries: [{ client_id: require('crypto').randomUUID(), student_id: s1, class_id: cls, date: '2026-11-04', status: 'present', observed_at: '2026-11-04T08:00:00Z' }] }
+        });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.data.rejected, 1);
+        assert.equal(r.json.data.applied, 0);
+
+        const bad = await api('POST', '/api/attendances/sync', {
+          token: tokens.teacherA,
+          body: { entries: [{ student_id: s1, date: '2026-11-04', status: 'present', observed_at: '2026-11-04T08:00:00Z' }] }
+        });
+        assert.equal(bad.json.data.rejected, 1);
+        assert.equal(bad.json.data.results[0].errors[0].field, 'client_id');
+
+        assert.equal((await api('POST', '/api/attendances/sync', { token: tokens.teacherA, body: {} })).status, 400);
+      });
+
+      it('arbitre un conflit : une modification serveur postérieure n’est jamais écrasée', async () => {
+        const day = '2026-11-05';
+        const c = require('crypto').randomUUID();
+        // Saisie en ligne de référence, puis correction par le secrétariat à 10 h.
+        const line = await api('POST', '/api/attendances', { token: tokens.adminA, body: { student_id: s1, class_id: cls, date: day, status: 'present' } });
+        assert.equal(line.status, 201);
+        await api('PATCH', `/api/attendances/${line.json.data.id}`, { token: tokens.adminA, body: { status: 'justified' } });
+
+        // Le téléphone, hors ligne depuis 7 h 50, envoie sa saisie « absent » observée AVANT la correction.
+        const stale = await api('POST', '/api/attendances/sync', {
+          token: tokens.teacherA,
+          body: { entries: [{ client_id: c, student_id: s1, class_id: cls, date: day, status: 'absent', observed_at: '2026-11-05T07:50:00Z' }] }
+        });
+        assert.equal(stale.json.data.conflict, 1);
+        assert.equal(stale.json.data.applied, 0);
+        assert.equal(stale.json.data.results[0].server.status, 'justified');
+
+        // La valeur serveur est intacte.
+        const after = await api('GET', `/api/attendances?student_id=${s1}&date=${day}`, { token: tokens.adminA });
+        assert.equal(after.json.data[0].status, 'justified');
+
+        // Une saisie observée APRÈS la correction s'applique normalement (elle est plus récente).
+        const fresh = await api('POST', '/api/attendances/sync', {
+          token: tokens.teacherA,
+          body: { entries: [{ client_id: require('crypto').randomUUID(), student_id: s1, class_id: cls, date: day, status: 'late', observed_at: new Date(Date.now() + 60000).toISOString() }] }
+        });
+        assert.equal(fresh.json.data.applied, 1);
+        assert.equal(fresh.json.data.results[0].replaced, true);
+        const final = await api('GET', `/api/attendances?student_id=${s1}&date=${day}`, { token: tokens.adminA });
+        assert.equal(final.json.data[0].status, 'late');
+        assert.equal(final.json.data[0].source, 'hors_ligne');
+      });
+
+      it('exige le droit d’écriture sur les présences', async () => {
+        const r = await api('POST', '/api/attendances/sync', {
+          token: tokens.userA, // le rôle « user » n'a que la lecture sur les présences
+          body: { entries: [{ client_id: require('crypto').randomUUID(), student_id: s1, class_id: cls, date: '2026-11-06', status: 'present', observed_at: '2026-11-06T08:00:00Z' }] }
+        });
+        assert.equal(r.status, 403);
+      });
+    });
+
     // ---------------------------------------------------------------- Vie scolaire (Art. 22, 31, 34)
     describe('Vie scolaire : discipline, calendrier, tickets', () => {
       let studentA; let classA;

@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.25.0] - 2026-12-06 — Présences hors connexion et synchronisation
+Ordonnance §8.5 : « saisie hors ligne, synchronisation au retour de connexion, gestion des conflits ». Migration **037** (additive).
+
+- **Saisie hors ligne** — `frontend/offline-attendance.js`, écran « Appel de la classe ».
+  - L'appel se fait entièrement sur l'appareil ; chaque saisie rejoint une file locale (`localStorage`).
+  - **Ce qui est stocké sur l'appareil** : identifiants techniques (élève, classe, date, statut, heure d'observation) uniquement — **aucun nom, aucun jeton, aucune donnée sensible**. La file est **purgée à la déconnexion**.
+  - Bandeau permanent indiquant l'état du réseau et le nombre de saisies en attente ; pastille dans le menu.
+  - Envoi automatique au retour du réseau (`online`), plus un bouton « Synchroniser ».
+- **Synchronisation idempotente** — `POST /api/attendances/sync`.
+  - Chaque saisie porte un `client_id` (UUID) ; un index unique `(tenant_id, client_id)` garantit qu'un renvoi ne crée pas de doublon. Un rejeu est signalé `replayed: true`.
+  - Lot de 500 saisies maximum ; chaque entrée est validée et l'élève doit appartenir à l'établissement du jeton (sinon `rejected`).
+  - Chaque lot est journalisé dans `attendance_sync_batches` (total, appliquées, conflits, rejetées) et visible dans l'écran « Synchronisation ».
+- **Gestion des conflits** — arbitrage explicite, jamais d'écrasement silencieux.
+  - Si la ligne serveur a été modifiée **après** l'heure d'observation de l'appareil, la saisie n'est pas appliquée : elle revient `conflict` avec l'état du serveur.
+  - L'utilisateur voit les deux valeurs et choisit : « Garder ma saisie » (renvoi explicite, horodaté maintenant) ou « Garder celle du serveur ».
+  - Une saisie observée **après** la modification serveur s'applique normalement (`replaced: true`).
+- **Correction d'une présence** — `PATCH /api/attendances/:id` (statut, motif, classe). Cette route **n'existait pas** : sans elle, aucune correction n'était possible, ni en ligne ni pour arbitrer un conflit. `updated_at` avance à chaque modification et sert d'horloge d'arbitrage.
+- **Service worker** : `offline-attendance.js` ajouté à la coquille mise en cache.
+- Tests : 32 unitaires, **132** d'intégration (4 nouveaux : lot appliqué et rejoué, rejets et isolation, arbitrage de conflit, contrôle des droits). Recette navigateur `tests/browser/recette-hors-ligne.js` : **13/13** avec **coupure réseau réelle** (`context.setOffline`), vérifiant notamment qu'aucun nom d'élève n'est écrit sur l'appareil.
+
 ## [2.24.0] - 2026-12-06 — Vie scolaire : discipline, calendrier, tickets
 Répond aux exigences de l'ordonnance restées non documentées comme réalisées : **Art. 22** (discipline), **Art. 31** (calendrier et événements), **Art. 34** (tickets de demandes et d'incidents). Migration **036** (additive, aucune table existante modifiée).
 
