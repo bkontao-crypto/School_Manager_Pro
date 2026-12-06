@@ -1,0 +1,718 @@
+/* ============================================================================
+   SCHOOL MANAGER PRO — SYSTÈME DE DESIGN CENTRALISÉ (Refonte 2026-12)
+   ----------------------------------------------------------------------------
+   Source unique de vérité pour les couleurs, la typographie, les rayons,
+   les ombres et les composants de base. Chargé APRÈS tailwind.css et
+   main.css : les règles ci-dessous ne remplacent aucune classe métier
+   existante, elles ajoutent des jetons (variables CSS) et des composants
+   préfixés « ds- » réutilisables par le shell mobile/Web et les tableaux
+   de bord.
+
+   Palette officielle (relevée sur les deux maquettes) :
+     - Bleu royal      #1D5FD8  (accent principal, liens, boutons)
+     - Bleu profond    #0A1F4F  (menu latéral, bandeaux)
+     - Marine nuit     #0B172A  (fond du menu, pied de page)
+     - Blanc           #FFFFFF  (surfaces, cartes)
+     - Vert vif        #22C55E  (réussite, présences, notes)
+     - Orange          #F59E0B  (alertes douces, absences, devoirs)
+     - Violet          #8B5CF6  (messagerie, badges secondaires)
+   Aucune de ces valeurs n'écrase les couleurs Tailwind déjà utilisées :
+   elles sont exposées en variables et en classes utilitaires « ds- ».
+   ========================================================================== */
+
+:root {
+  /* --- Couleurs de marque ------------------------------------------------ */
+  --ds-blue-royal: #1d5fd8;
+  --ds-blue-royal-dark: #1549a8;
+  --ds-blue-royal-light: #e6efff;
+  --ds-blue-deep: #0a1f4f;
+  --ds-navy: #0b172a;
+  --ds-navy-soft: #111f38;
+
+  --ds-white: #ffffff;
+  --ds-surface: #f3f6fb;
+  --ds-surface-alt: #eef2f9;
+  --ds-border: #e2e8f0;
+  --ds-border-strong: #cbd5e1;
+
+  --ds-green: #22c55e;
+  --ds-green-dark: #15803d;
+  --ds-green-soft: #dcfce7;
+  --ds-orange: #f59e0b;
+  --ds-orange-dark: #d97706;
+  --ds-orange-soft: #fef3c7;
+  --ds-violet: #8b5cf6;
+  --ds-violet-dark: #6d28d9;
+  --ds-violet-soft: #ede9fe;
+  --ds-red: #dc2626;
+  --ds-red-soft: #fee2e2;
+  --ds-cyan: #0891b2;
+
+  /* --- Texte ------------------------------------------------------------- */
+  --ds-ink: #0b1f4a;
+  --ds-ink-soft: #475569;
+  --ds-ink-muted: #94a3b8;
+  --ds-on-dark: #e6edf9;
+  --ds-on-dark-muted: #a8bad6;
+
+  /* --- Typographie ------------------------------------------------------- */
+  --ds-font: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ds-fs-xs: 0.75rem;      /* 12 px — légendes, badges */
+  --ds-fs-sm: 0.8125rem;    /* 13 px — libellés de cartes */
+  --ds-fs-base: 0.875rem;   /* 14 px — texte courant */
+  --ds-fs-md: 1rem;         /* 16 px */
+  --ds-fs-lg: 1.125rem;     /* 18 px — titres de section */
+  --ds-fs-xl: 1.375rem;     /* 22 px — titres d'écran */
+  --ds-fs-2xl: 1.75rem;     /* 28 px — chiffres clés */
+  --ds-fs-3xl: 2rem;        /* 32 px — bannière */
+  --ds-lh-tight: 1.2;
+  --ds-lh-normal: 1.55;
+
+  /* --- Espacements (échelle de 4 px) ------------------------------------- */
+  --ds-space-1: 0.25rem;
+  --ds-space-2: 0.5rem;
+  --ds-space-3: 0.75rem;
+  --ds-space-4: 1rem;
+  --ds-space-5: 1.25rem;
+  --ds-space-6: 1.5rem;
+  --ds-space-8: 2rem;
+  --ds-space-10: 2.5rem;
+
+  /* --- Rayons ------------------------------------------------------------ */
+  --ds-radius-sm: 0.5rem;
+  --ds-radius-md: 0.75rem;
+  --ds-radius-lg: 1rem;
+  --ds-radius-xl: 1.25rem;
+  --ds-radius-pill: 999px;
+
+  /* --- Ombres ------------------------------------------------------------ */
+  --ds-shadow-xs: 0 1px 2px rgba(11, 31, 74, 0.06);
+  --ds-shadow-sm: 0 1px 2px rgba(11, 31, 74, 0.06), 0 4px 12px -8px rgba(11, 31, 74, 0.18);
+  --ds-shadow-md: 0 8px 24px -14px rgba(11, 31, 74, 0.32);
+  --ds-shadow-lg: 0 18px 40px -22px rgba(11, 31, 74, 0.45);
+  --ds-shadow-focus: 0 0 0 3px rgba(29, 95, 216, 0.22);
+
+  /* --- Transitions ------------------------------------------------------- */
+  --ds-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ds-dur: 180ms;
+
+  /* --- Gabarits ---------------------------------------------------------- */
+  --ds-header-h: 4rem;
+  --ds-tabbar-h: 4.25rem;
+  --ds-sidebar-w: 16rem;
+}
+
+/* ==========================================================================
+   1. BASE
+   ========================================================================== */
+
+.ds-body {
+  font-family: var(--ds-font);
+  color: var(--ds-ink);
+  background: var(--ds-surface);
+}
+
+.ds-h1 { font-size: var(--ds-fs-xl); font-weight: 700; color: var(--ds-ink); line-height: var(--ds-lh-tight); }
+.ds-h2 { font-size: var(--ds-fs-2xl); font-weight: 700; color: var(--ds-ink); line-height: var(--ds-lh-tight); }
+.ds-h3 { font-size: var(--ds-fs-lg); font-weight: 600; color: var(--ds-ink); line-height: var(--ds-lh-tight); }
+.ds-text { font-size: var(--ds-fs-base); color: var(--ds-ink-soft); line-height: var(--ds-lh-normal); }
+.ds-muted { font-size: var(--ds-fs-sm); color: var(--ds-ink-muted); }
+.ds-kicker { font-size: var(--ds-fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ds-ink-muted); }
+
+/* ==========================================================================
+   2. CARTES ET PANNEAUX
+   ========================================================================== */
+
+.ds-card {
+  background: var(--ds-white);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ds-shadow-sm);
+  padding: var(--ds-space-5);
+}
+
+.ds-card-flush { padding: 0; overflow: hidden; }
+
+.ds-card-hover {
+  transition: transform var(--ds-dur) var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease), border-color var(--ds-dur) var(--ds-ease);
+}
+.ds-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ds-shadow-md);
+  border-color: var(--ds-blue-royal-light);
+}
+
+.ds-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); margin-bottom: var(--ds-space-4); }
+
+/* Carte statistique colorée (maquette : 4 tuiles) */
+.ds-stat {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-4);
+  border-radius: var(--ds-radius-lg);
+  padding: var(--ds-space-5);
+  color: var(--ds-white);
+  box-shadow: var(--ds-shadow-md);
+  overflow: hidden;
+  min-width: 0;
+}
+.ds-stat::after {
+  content: '';
+  position: absolute;
+  right: -18px;
+  bottom: -28px;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+.ds-stat-blue { background: linear-gradient(135deg, var(--ds-blue-royal), #2e7cf6); }
+.ds-stat-green { background: linear-gradient(135deg, var(--ds-green-dark), var(--ds-green)); }
+.ds-stat-orange { background: linear-gradient(135deg, var(--ds-orange-dark), #fbbf24); }
+.ds-stat-violet { background: linear-gradient(135deg, var(--ds-violet-dark), #a855f7); }
+.ds-stat-navy { background: linear-gradient(135deg, var(--ds-navy), var(--ds-blue-deep)); }
+
+.ds-stat-icon {
+  width: 3rem;
+  height: 3rem;
+  flex: 0 0 auto;
+  border-radius: var(--ds-radius-md);
+  background: rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+}
+.ds-stat-value { font-size: var(--ds-fs-2xl); font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+.ds-stat-label { font-size: var(--ds-fs-sm); opacity: 0.95; }
+.ds-stat-trend { font-size: var(--ds-fs-xs); font-weight: 600; }
+
+/* Tuile d'action rapide (maquette mobile : 4 tuiles Arrondies) */
+.ds-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-4) var(--ds-space-3);
+  border-radius: var(--ds-radius-lg);
+  border: 1px solid transparent;
+  background: var(--ds-surface);
+  text-align: center;
+  transition: transform var(--ds-dur) var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease), background var(--ds-dur) var(--ds-ease);
+  min-height: 5.5rem;
+}
+.ds-tile:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md); }
+.ds-tile:active { transform: translateY(0); }
+.ds-tile-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--ds-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ds-white);
+  font-size: 1rem;
+}
+.ds-tile-label { font-size: var(--ds-fs-sm); font-weight: 600; color: var(--ds-ink); line-height: 1.25; }
+
+.ds-tile-blue { background: var(--ds-blue-royal-light); }
+.ds-tile-blue .ds-tile-icon { background: var(--ds-blue-royal); }
+.ds-tile-green { background: var(--ds-green-soft); }
+.ds-tile-green .ds-tile-icon { background: var(--ds-green-dark); }
+.ds-tile-orange { background: var(--ds-orange-soft); }
+.ds-tile-orange .ds-tile-icon { background: var(--ds-orange-dark); }
+.ds-tile-violet { background: var(--ds-violet-soft); }
+.ds-tile-violet .ds-tile-icon { background: var(--ds-violet-dark); }
+
+/* ==========================================================================
+   3. BOUTONS
+   ========================================================================== */
+
+.ds-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
+  padding: 0.625rem 1rem;
+  border-radius: var(--ds-radius-md);
+  border: 1px solid transparent;
+  font-family: var(--ds-font);
+  font-size: var(--ds-fs-base);
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background var(--ds-dur) var(--ds-ease), color var(--ds-dur) var(--ds-ease),
+              border-color var(--ds-dur) var(--ds-ease), transform var(--ds-dur) var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease);
+}
+.ds-btn:focus-visible { outline: none; box-shadow: var(--ds-shadow-focus); }
+.ds-btn:active { transform: scale(0.98); }
+.ds-btn[disabled], .ds-btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.ds-btn-primary { background: var(--ds-blue-royal); color: var(--ds-white); box-shadow: 0 8px 18px -10px rgba(29, 95, 216, 0.8); }
+.ds-btn-primary:hover { background: var(--ds-blue-royal-dark); }
+.ds-btn-success { background: var(--ds-green-dark); color: var(--ds-white); }
+.ds-btn-success:hover { background: #166534; }
+.ds-btn-light { background: var(--ds-white); color: var(--ds-ink); border-color: var(--ds-border); }
+.ds-btn-light:hover { background: var(--ds-surface-alt); }
+.ds-btn-ghost { background: transparent; color: var(--ds-blue-royal); }
+.ds-btn-ghost:hover { background: var(--ds-blue-royal-light); }
+.ds-btn-danger { background: var(--ds-red); color: var(--ds-white); }
+.ds-btn-danger:hover { background: #b91c1c; }
+.ds-btn-sm { padding: 0.375rem 0.625rem; font-size: var(--ds-fs-xs); border-radius: var(--ds-radius-sm); }
+.ds-btn-block { width: 100%; }
+
+/* ==========================================================================
+   4. FORMULAIRES
+   ========================================================================== */
+
+.ds-field { display: block; }
+.ds-label { display: block; font-size: var(--ds-fs-xs); font-weight: 600; color: var(--ds-ink-soft); margin-bottom: var(--ds-space-1); }
+.ds-input,
+.ds-select,
+.ds-textarea {
+  width: 100%;
+  font-family: var(--ds-font);
+  font-size: var(--ds-fs-base);
+  color: var(--ds-ink);
+  background: var(--ds-white);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  padding: 0.625rem 0.75rem;
+  transition: border-color var(--ds-dur) var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease);
+}
+.ds-input::placeholder, .ds-textarea::placeholder { color: var(--ds-ink-muted); }
+.ds-input:focus, .ds-select:focus, .ds-textarea:focus {
+  outline: none;
+  border-color: var(--ds-blue-royal);
+  box-shadow: var(--ds-shadow-focus);
+}
+.ds-input-error { border-color: var(--ds-red); }
+.ds-help { font-size: var(--ds-fs-xs); color: var(--ds-ink-muted); margin-top: var(--ds-space-1); }
+
+/* ==========================================================================
+   5. TABLEAUX
+   ========================================================================== */
+
+.ds-table { width: 100%; border-collapse: collapse; font-size: var(--ds-fs-base); }
+.ds-table thead th {
+  text-align: left;
+  font-size: var(--ds-fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ds-ink-muted);
+  background: var(--ds-surface);
+  padding: 0.625rem 0.75rem;
+  border-top: 1px solid var(--ds-border);
+  border-bottom: 1px solid var(--ds-border);
+  white-space: nowrap;
+}
+.ds-table tbody td { padding: 0.625rem 0.75rem; border-bottom: 1px solid var(--ds-border); color: var(--ds-ink-soft); }
+.ds-table tbody tr:hover { background: var(--ds-surface); }
+.ds-table tbody tr:last-child td { border-bottom: 0; }
+
+/* ==========================================================================
+   6. BADGES, PUCES ET ÉTATS
+   ========================================================================== */
+
+.ds-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--ds-radius-pill);
+  font-size: var(--ds-fs-xs);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.ds-badge-blue { background: var(--ds-blue-royal-light); color: var(--ds-blue-royal-dark); }
+.ds-badge-green { background: var(--ds-green-soft); color: var(--ds-green-dark); }
+.ds-badge-orange { background: var(--ds-orange-soft); color: var(--ds-orange-dark); }
+.ds-badge-violet { background: var(--ds-violet-soft); color: var(--ds-violet-dark); }
+.ds-badge-red { background: var(--ds-red-soft); color: var(--ds-red); }
+.ds-badge-grey { background: var(--ds-surface-alt); color: var(--ds-ink-soft); }
+
+.ds-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.ds-dot-green { background: var(--ds-green); }
+.ds-dot-orange { background: var(--ds-orange); }
+.ds-dot-red { background: var(--ds-red); }
+.ds-dot-grey { background: var(--ds-ink-muted); }
+
+/* ==========================================================================
+   7. BANNIÈRE DE BIENVENUE (maquette Web + mobile)
+   ========================================================================== */
+
+.ds-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--ds-radius-xl);
+  background: linear-gradient(120deg, var(--ds-blue-deep) 0%, var(--ds-blue-royal) 62%, #3b82f6 100%);
+  color: var(--ds-white);
+  padding: var(--ds-space-6);
+  box-shadow: var(--ds-shadow-lg);
+}
+.ds-banner::before,
+.ds-banner::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+}
+.ds-banner::before { width: 220px; height: 220px; right: -60px; top: -90px; }
+.ds-banner::after { width: 140px; height: 140px; right: 90px; bottom: -80px; background: rgba(255, 255, 255, 0.06); }
+.ds-banner-title { font-size: var(--ds-fs-xl); font-weight: 700; line-height: 1.25; margin-bottom: var(--ds-space-2); position: relative; z-index: 1; }
+.ds-banner-sub { font-size: var(--ds-fs-base); color: #dbe7ff; position: relative; z-index: 1; }
+.ds-banner-actions { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); margin-top: var(--ds-space-4); position: relative; z-index: 1; }
+.ds-banner .ds-btn-light { background: rgba(255, 255, 255, 0.16); color: var(--ds-white); border-color: rgba(255, 255, 255, 0.34); backdrop-filter: blur(4px); }
+.ds-banner .ds-btn-light:hover { background: rgba(255, 255, 255, 0.26); }
+
+/* ==========================================================================
+   8. NAVIGATION MOBILE — barre fixe à 5 onglets
+   ========================================================================== */
+
+.ds-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  display: none; /* activée uniquement sur téléphone par la media query ci-dessous */
+  align-items: stretch;
+  justify-content: space-around;
+  background: var(--ds-white);
+  border-top: 1px solid var(--ds-border);
+  box-shadow: 0 -6px 20px -14px rgba(11, 31, 74, 0.4);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  min-height: var(--ds-tabbar-h);
+}
+
+.ds-tab {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1875rem;
+  padding: 0.5rem 0.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--ds-ink-muted);
+  font-family: var(--ds-font);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  cursor: pointer;
+  position: relative;
+  transition: color var(--ds-dur) var(--ds-ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.ds-tab i { font-size: 1.125rem; }
+.ds-tab.is-active { color: var(--ds-blue-royal); }
+.ds-tab.is-active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2rem;
+  height: 3px;
+  border-radius: 0 0 var(--ds-radius-pill) var(--ds-radius-pill);
+  background: var(--ds-blue-royal);
+}
+.ds-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ds-blue-royal-light); }
+
+/* ==========================================================================
+   9. FEUILLE « PLUS » — navigation secondaire catégorisée
+   ========================================================================== */
+
+.ds-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(11, 23, 42, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ds-dur) var(--ds-ease);
+}
+.ds-sheet-backdrop.is-open { opacity: 1; pointer-events: auto; }
+
+.ds-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 71;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-white);
+  border-radius: var(--ds-radius-xl) var(--ds-radius-xl) 0 0;
+  box-shadow: 0 -18px 48px -20px rgba(11, 31, 74, 0.6);
+  transform: translateY(102%);
+  transition: transform 260ms var(--ds-ease);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+.ds-sheet.is-open { transform: translateY(0); }
+
+.ds-sheet-head {
+  flex: 0 0 auto;
+  padding: var(--ds-space-4) var(--ds-space-4) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border);
+}
+.ds-sheet-title { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); margin-bottom: var(--ds-space-3); }
+.ds-sheet-grip { width: 2.75rem; height: 0.25rem; border-radius: var(--ds-radius-pill); background: var(--ds-border-strong); margin: 0 auto var(--ds-space-3); }
+.ds-sheet-close {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 0;
+  background: var(--ds-surface);
+  color: var(--ds-ink-soft);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ds-sheet-close:hover { background: var(--ds-surface-alt); }
+
+.ds-sheet-body { flex: 1 1 auto; overflow-y: auto; padding: var(--ds-space-4); -webkit-overflow-scrolling: touch; }
+.ds-sheet-group + .ds-sheet-group { margin-top: var(--ds-space-5); }
+.ds-sheet-group-title {
+  font-size: var(--ds-fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ds-ink-muted);
+  margin-bottom: var(--ds-space-2);
+}
+.ds-sheet-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ds-space-2); }
+@media (min-width: 480px) { .ds-sheet-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.ds-sheet-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3) var(--ds-space-2);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-white);
+  color: var(--ds-ink);
+  font-family: var(--ds-font);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  line-height: 1.25;
+  transition: background var(--ds-dur) var(--ds-ease), border-color var(--ds-dur) var(--ds-ease), transform var(--ds-dur) var(--ds-ease);
+  min-height: 4.5rem;
+}
+.ds-sheet-item:hover, .ds-sheet-item:focus-visible { background: var(--ds-blue-royal-light); border-color: #bfd4ff; outline: none; }
+.ds-sheet-item:active { transform: scale(0.97); }
+.ds-sheet-item i { font-size: 1.0625rem; color: var(--ds-blue-royal); }
+.ds-sheet-item.is-hidden { display: none; }
+.ds-sheet-empty { padding: var(--ds-space-8) var(--ds-space-4); text-align: center; color: var(--ds-ink-muted); font-size: var(--ds-fs-base); }
+
+/* ==========================================================================
+   10. EN-TÊTE ET MENU LATÉRAL WEB
+   ========================================================================== */
+
+.ds-topbar {
+  height: var(--ds-header-h);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  padding: 0 var(--ds-space-4);
+  background: var(--ds-white);
+  border-bottom: 1px solid var(--ds-border);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.ds-search { position: relative; flex: 1 1 auto; max-width: 26rem; min-width: 0; }
+.ds-search input { padding-left: 2.375rem; }
+.ds-search i {
+  position: absolute;
+  left: 0.875rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ds-ink-muted);
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+
+.ds-icon-btn {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ds-ink-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  transition: background var(--ds-dur) var(--ds-ease), color var(--ds-dur) var(--ds-ease);
+  flex: 0 0 auto;
+}
+.ds-icon-btn:hover { background: var(--ds-surface); color: var(--ds-blue-royal); }
+.ds-icon-btn .ds-notif-dot {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ds-orange);
+  border: 2px solid var(--ds-white);
+}
+
+.ds-avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--ds-blue-royal-light);
+  border: 2px solid var(--ds-blue-royal-light);
+  flex: 0 0 auto;
+}
+.ds-userchip {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding-left: var(--ds-space-3);
+  border-left: 1px solid var(--ds-border);
+  min-width: 0;
+}
+
+/* Pied de page professionnel */
+.ds-footer {
+  background: var(--ds-white);
+  border-top: 1px solid var(--ds-border);
+  padding: var(--ds-space-3) var(--ds-space-5);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2) var(--ds-space-4);
+  font-size: var(--ds-fs-xs);
+  color: var(--ds-ink-muted);
+}
+.ds-footer strong { color: var(--ds-ink-soft); }
+.ds-footer-tag { color: var(--ds-blue-royal); font-weight: 600; }
+
+/* Indicateur de chargement (squelette) */
+.ds-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--ds-surface-alt);
+  border-radius: var(--ds-radius-sm);
+  min-height: 1rem;
+  color: transparent !important;
+}
+.ds-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
+  animation: ds-shimmer 1.4s infinite;
+}
+@keyframes ds-shimmer { 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .ds-skeleton::after { animation: none; } }
+
+/* Message d'erreur / de réussite */
+.ds-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  border-radius: var(--ds-radius-md);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  font-size: var(--ds-fs-base);
+  border: 1px solid transparent;
+}
+.ds-alert-error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.ds-alert-success { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+.ds-alert-info { background: var(--ds-blue-royal-light); border-color: #bfd4ff; color: var(--ds-blue-royal-dark); }
+.ds-alert-warn { background: var(--ds-orange-soft); border-color: #fde68a; color: #92400e; }
+
+/* États vides */
+.ds-empty { text-align: center; padding: var(--ds-space-8) var(--ds-space-4); color: var(--ds-ink-muted); font-size: var(--ds-fs-base); }
+.ds-empty i { display: block; font-size: 1.75rem; margin-bottom: var(--ds-space-2); color: var(--ds-border-strong); }
+
+/* Modale (jetons uniquement : la logique reste dans app.js) */
+.ds-modal { border-radius: var(--ds-radius-xl); box-shadow: var(--ds-shadow-lg); }
+
+/* ==========================================================================
+   11. DÉTECTION TÉLÉPHONE / TABLETTE
+   ========================================================================== */
+
+/* Barre d'onglets visible uniquement sur téléphone (< 768 px). */
+@media (max-width: 767px) {
+  .ds-tabbar { display: flex; }
+  /* Le contenu ne doit pas passer sous la barre. */
+  body.has-ds-tabbar #main-content { padding-bottom: calc(var(--ds-tabbar-h) + 1rem); }
+  body.has-ds-tabbar .ds-footer { padding-bottom: calc(var(--ds-tabbar-h) + 0.75rem); }
+}
+
+/* Sur téléphone, aucun menu hamburger : le bouton est retiré du flux. */
+@media (max-width: 767px) {
+  body.ds-mobile-nav #toggle-sidebar { display: none !important; }
+  body.ds-mobile-nav #sidebar { display: none !important; }
+  body.ds-mobile-nav #sidebar-backdrop { display: none !important; }
+}
+
+/* Sur tablette et bureau : la barre d'onglets et la feuille Plus sont masquées. */
+@media (min-width: 768px) {
+  .ds-tabbar, .ds-sheet, .ds-sheet-backdrop { display: none !important; }
+}
+
+/* En-tête compact sur téléphone */
+@media (max-width: 767px) {
+  .ds-topbar { height: 3.5rem; padding: 0 var(--ds-space-3); gap: var(--ds-space-2); }
+  .ds-topbar .ds-userchip { border-left: 0; padding-left: 0; }
+  .ds-search { max-width: none; }
+  .ds-banner { border-radius: var(--ds-radius-lg); padding: var(--ds-space-4); }
+  .ds-banner-title { font-size: var(--ds-fs-lg); }
+  .ds-card { padding: var(--ds-space-4); }
+  .ds-stat { padding: var(--ds-space-4); gap: var(--ds-space-3); }
+  .ds-stat-icon { width: 2.5rem; height: 2.5rem; font-size: 1rem; }
+  .ds-stat-value { font-size: var(--ds-fs-xl); }
+}
+
+/* ==========================================================================
+   12. MODE SOMBRE (compatibilité avec frontend/styles/dark.css)
+   ========================================================================== */
+
+html.dark {
+  --ds-white: #111a2b;
+  --ds-surface: #0b1220;
+  --ds-surface-alt: #16213a;
+  --ds-border: #1e293b;
+  --ds-border-strong: #334155;
+  --ds-ink: #f1f5f9;
+  --ds-ink-soft: #cbd5e1;
+  --ds-ink-muted: #94a3b8;
+  --ds-blue-royal-light: #14284f;
+  --ds-green-soft: #052e21;
+  --ds-orange-soft: #3a2a08;
+  --ds-violet-soft: #241b45;
+  --ds-red-soft: #3b1113;
+}
+html.dark .ds-tabbar { background: #111a2b; }
+html.dark .ds-sheet { background: #111a2b; }
+html.dark .ds-sheet-item { background: #0f1726; }
+html.dark .ds-sheet-item:hover { background: #14284f; }
+html.dark .ds-stat-blue,
+html.dark .ds-stat-green,
+html.dark .ds-stat-orange,
+html.dark .ds-stat-violet,
+html.dark .ds-stat-navy { color: #fff; }
