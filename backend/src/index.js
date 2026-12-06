@@ -5,7 +5,7 @@ const express = require('express');
 const path = require('path');
 const config = require('./config');
 const db = require('./utils/db');
-const { authenticate, requireAuth, requireActiveAccount, requireSuperAdmin, requireTenant } = require('./middleware/auth');
+const { authenticate, requireAuth, requireActiveAccount, enforceReadOnlyLicense, requireSuperAdmin, requireTenant } = require('./middleware/auth');
 const { gateRead } = require('./utils/permissions');
 const { enforceQuota } = require('./middleware/quota');
 const { securityHeaders, cors, rateLimit } = require('./middleware/security');
@@ -42,12 +42,15 @@ function buildApi() {
   platformRouter.use(require('./modules/identity').platformTenantIdentity);
   platformRouter.use(require('./modules/platformBanner'));
   platformRouter.use(require('./modules/platformMail'));
+  platformRouter.use(require('./modules/platformContract')); // modules du contrat, résiliation (avant platform : garde de réactivation)
   platformRouter.use(require('./modules/platform'));
   api.use('/platform', platformRouter);
 
   // Routes métier : l'établissement vient uniquement du jeton ; le superadmin n'y a pas accès.
   const scoped = express.Router();
   scoped.use(requireTenant);
+  // Licence expirée : consultation seule (les écritures sont refusées, code license_read_only).
+  scoped.use(enforceReadOnlyLicense);
   // Cloisonnement du portail parent : un compte « parent » n'atteint que /portal et la lecture des paramètres d'affichage.
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {
@@ -58,6 +61,7 @@ function buildApi() {
   });
   scoped.post('/students', enforceQuota('students'));
   scoped.post('/users', enforceQuota('users'));
+  scoped.use('/license', require('./modules/license')); // état de la licence et modules du contrat (consultation)
   scoped.use('/broadcasts', gateRead('notifications'), require('./modules/broadcasts'));
   scoped.use('/portal', require('./modules/portal'));
   scoped.use('/parents', require('./modules/parents'));
@@ -82,6 +86,7 @@ function buildApi() {
   scoped.use('/reports', gateRead('reports'), require('./modules/reports'));
   const accounts = require('./modules/settings');
   scoped.use('/settings/banner/images', require('./modules/bannerImages'));
+  scoped.use('/settings/action-permissions', require('./modules/actionPermissions')); // droits par action (administrateur)
   scoped.use('/settings', accounts.settings);
   scoped.use('/users', accounts.users);
   api.use(scoped);

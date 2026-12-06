@@ -13,7 +13,7 @@
     "seed": "node scripts/seed.js",
     "create-user": "node scripts/create-user.js",
     "build:css": "node scripts/build-css.mjs",
-    "test": "node --test tests/unit/core.test.js tests/unit/image.test.js tests/unit/smtp.test.js tests/unit/pdf.test.js",
+    "test": "node --test tests/unit/core.test.js tests/unit/image.test.js tests/unit/smtp.test.js tests/unit/pdf.test.js tests/unit/license-contract.test.js tests/unit/actions.test.js",
     "test:integration": "node --test tests/integration/api.test.js"
   },
   "dependencies": {
