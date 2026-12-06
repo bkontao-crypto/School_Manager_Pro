@@ -86,6 +86,7 @@ function buildApi() {
   scoped.use('/reports', gateRead('reports'), require('./modules/reports'));
   const accounts = require('./modules/settings');
   scoped.use('/settings/banner/images', require('./modules/bannerImages'));
+  scoped.use('/settings/action-permissions', require('./modules/actionPermissions')); // droits par action (administrateur)
   scoped.use('/settings', accounts.settings);
   scoped.use('/users', accounts.users);
   api.use(scoped);
