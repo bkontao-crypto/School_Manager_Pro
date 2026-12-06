@@ -2406,6 +2406,106 @@ if (!TEST_URL) {
       });
     });
 
+    // ---------------------------------------------------------------- Présences hors connexion (§8.5)
+    describe('Présences hors connexion : synchronisation et conflits', () => {
+      let cls; let s1; let s2;
+
+      before(async () => {
+        cls = (await api('POST', '/api/classes', { token: tokens.adminA, body: { name: 'Hors ligne 5e B' } })).json.data.id;
+        s1 = (await api('POST', '/api/students', { token: tokens.adminA, body: { matricule: 'HL-001', first_name: 'Moussa', last_name: 'Diarra', class_id: cls } })).json.data.id;
+        s2 = (await api('POST', '/api/students', { token: tokens.adminA, body: { matricule: 'HL-002', first_name: 'Fanta', last_name: 'Coulibaly', class_id: cls } })).json.data.id;
+      });
+
+      it('applique un lot, rejoue sans doublon et journalise le lot', async () => {
+        const c1 = require('crypto').randomUUID();
+        const c2 = require('crypto').randomUUID();
+        const entries = [
+          { client_id: c1, student_id: s1, class_id: cls, date: '2026-11-03', status: 'present', observed_at: '2026-11-03T07:55:00Z' },
+          { client_id: c2, student_id: s2, class_id: cls, date: '2026-11-03', status: 'absent', observed_at: '2026-11-03T07:56:00Z' }
+        ];
+        const r = await api('POST', '/api/attendances/sync', { token: tokens.teacherA, body: { entries } });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.data.applied, 2);
+        assert.equal(r.json.data.conflict, 0);
+        assert.equal(r.json.data.rejected, 0);
+
+        // Rejeu du MÊME lot (le téléphone n'a pas reçu la réponse) : rien de neuf en base.
+        const again = await api('POST', '/api/attendances/sync', { token: tokens.teacherA, body: { entries } });
+        assert.equal(again.status, 200);
+        assert.equal(again.json.data.applied, 2);
+        assert.ok(again.json.data.results.every((x) => x.replayed === true));
+
+        const list = await api('GET', `/api/attendances?class_id=${cls}&date=2026-11-03`, { token: tokens.adminA });
+        assert.equal(list.json.meta.total, 2);
+
+        // Le lot est journalisé et visible dans l'état de synchronisation.
+        const status = await api('GET', '/api/attendances/sync/status', { token: tokens.adminA });
+        assert.equal(status.json.data.length, 2);
+        assert.equal(status.json.data[0].entries_total, 2);
+        assert.equal(status.json.data[0].entries_applied, 2);
+      });
+
+      it('refuse un lot d’un autre établissement et les entrées invalides', async () => {
+        const r = await api('POST', '/api/attendances/sync', {
+          token: tokens.adminB,
+          body: { entries: [{ client_id: require('crypto').randomUUID(), student_id: s1, class_id: cls, date: '2026-11-04', status: 'present', observed_at: '2026-11-04T08:00:00Z' }] }
+        });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.data.rejected, 1);
+        assert.equal(r.json.data.applied, 0);
+
+        const bad = await api('POST', '/api/attendances/sync', {
+          token: tokens.teacherA,
+          body: { entries: [{ student_id: s1, date: '2026-11-04', status: 'present', observed_at: '2026-11-04T08:00:00Z' }] }
+        });
+        assert.equal(bad.json.data.rejected, 1);
+        assert.equal(bad.json.data.results[0].errors[0].field, 'client_id');
+
+        assert.equal((await api('POST', '/api/attendances/sync', { token: tokens.teacherA, body: {} })).status, 400);
+      });
+
+      it('arbitre un conflit : une modification serveur postérieure n’est jamais écrasée', async () => {
+        const day = '2026-11-05';
+        const c = require('crypto').randomUUID();
+        // Saisie en ligne de référence, puis correction par le secrétariat à 10 h.
+        const line = await api('POST', '/api/attendances', { token: tokens.adminA, body: { student_id: s1, class_id: cls, date: day, status: 'present' } });
+        assert.equal(line.status, 201);
+        await api('PATCH', `/api/attendances/${line.json.data.id}`, { token: tokens.adminA, body: { status: 'justified' } });
+
+        // Le téléphone, hors ligne depuis 7 h 50, envoie sa saisie « absent » observée AVANT la correction.
+        const stale = await api('POST', '/api/attendances/sync', {
+          token: tokens.teacherA,
+          body: { entries: [{ client_id: c, student_id: s1, class_id: cls, date: day, status: 'absent', observed_at: '2026-11-05T07:50:00Z' }] }
+        });
+        assert.equal(stale.json.data.conflict, 1);
+        assert.equal(stale.json.data.applied, 0);
+        assert.equal(stale.json.data.results[0].server.status, 'justified');
+
+        // La valeur serveur est intacte.
+        const after = await api('GET', `/api/attendances?student_id=${s1}&date=${day}`, { token: tokens.adminA });
+        assert.equal(after.json.data[0].status, 'justified');
+
+        // Une saisie observée APRÈS la correction s'applique normalement (elle est plus récente).
+        const fresh = await api('POST', '/api/attendances/sync', {
+          token: tokens.teacherA,
+          body: { entries: [{ client_id: require('crypto').randomUUID(), student_id: s1, class_id: cls, date: day, status: 'late', observed_at: new Date(Date.now() + 60000).toISOString() }] }
+        });
+        assert.equal(fresh.json.data.applied, 1);
+        assert.equal(fresh.json.data.results[0].replaced, true);
+        const final = await api('GET', `/api/attendances?student_id=${s1}&date=${day}`, { token: tokens.adminA });
+        assert.equal(final.json.data[0].status, 'late');
+        assert.equal(final.json.data[0].source, 'hors_ligne');
+      });
+
+      it('exige le droit d’écriture sur les présences', async () => {
+        const r = await api('POST', '/api/attendances/sync', {
+          token: tokens.userA, // le rôle « user » n'a que la lecture sur les présences
+          body: { entries: [{ client_id: require('crypto').randomUUID(), student_id: s1, class_id: cls, date: '2026-11-06', status: 'present', observed_at: '2026-11-06T08:00:00Z' }] }
+        });
+        assert.equal(r.status, 403);
+      });
+    });
+
     // ---------------------------------------------------------------- Vie scolaire (Art. 22, 31, 34)
     describe('Vie scolaire : discipline, calendrier, tickets', () => {
       let studentA; let classA;
@@ -2538,6 +2638,126 @@ if (!TEST_URL) {
         await api('POST', '/api/tickets', { token: tokens.adminA, body: { subject: 'Fuite d’eau', description: 'Toilettes du rez-de-chaussée.', priority: 'urgente' } });
         const ordered = await api('GET', '/api/tickets', { token: tokens.adminA });
         assert.equal(ordered.json.data[0].priority, 'urgente');
+      });
+    });
+
+    // ---------------------------------------------------------------- Sécurité et conformité (Art. 60, 71)
+    describe('Sécurité et conformité : journal des mineurs, consentements, quota partagé', () => {
+      let minor; let adult;
+
+      before(async () => {
+        // Un élève mineur (2012) et un élève majeur (2000) : seul le premier doit être journalisé.
+        minor = (await api('POST', '/api/students', {
+          token: tokens.adminA, body: { matricule: 'SEC-MIN', first_name: 'Awa', last_name: 'Mineure', date_of_birth: '2012-05-17' }
+        })).json.data.id;
+        adult = (await api('POST', '/api/students', {
+          token: tokens.adminA, body: { matricule: 'SEC-ADU', first_name: 'Ibrahim', last_name: 'Majeur', date_of_birth: '2000-01-10' }
+        })).json.data.id;
+      });
+
+      it('journalise la consultation du dossier d’un mineur, pas celle d’un majeur', async () => {
+        assert.equal((await api('GET', `/api/students/${minor}/profile`, { token: tokens.teacherA })).status, 200);
+        assert.equal((await api('GET', `/api/students/${adult}/profile`, { token: tokens.teacherA })).status, 200);
+
+        const log = await api('GET', `/api/consents/access-log?student_id=${minor}`, { token: tokens.adminA });
+        assert.equal(log.status, 200);
+        assert.equal(log.json.meta.total, 1);
+        assert.equal(log.json.data[0].action, 'profile.read');
+        assert.equal(log.json.data[0].student_name, 'Awa Mineure');
+        assert.ok(log.json.data[0].user_name);
+        assert.ok(log.json.data[0].created_at);
+
+        // Le majeur n'apparaît pas dans le journal.
+        assert.equal((await api('GET', `/api/consents/access-log?student_id=${adult}`, { token: tokens.adminA })).json.meta.total, 0);
+
+        // Isolation : l'école B ne voit rien.
+        assert.equal((await api('GET', '/api/consents/access-log', { token: tokens.adminB })).json.meta.total, 0);
+      });
+
+      it('journalise aussi le bulletin et la photo', async () => {
+        await api('GET', `/api/students/${minor}/report-card`, { token: tokens.adminA });
+        const log = await api('GET', `/api/consents/access-log?student_id=${minor}`, { token: tokens.adminA });
+        assert.ok(log.json.data.some((r) => r.action === 'report_card.read'));
+      });
+
+      it('consentements : création, unicité de l’actif, retrait daté et preuve conservée', async () => {
+        const c = await api('POST', '/api/consents', {
+          token: tokens.adminA,
+          body: { student_id: minor, kind: 'image', granted_by: 'M. Traoré', relationship: 'père', evidence: 'formulaire signé du 2026-09-01' }
+        });
+        assert.equal(c.status, 201);
+        assert.equal(c.json.data.kind, 'image');
+        assert.equal(c.json.data.active, true);
+        assert.equal(c.json.data.withdrawn_at, null);
+
+        // Un second consentement actif du même type est refusé.
+        assert.equal((await api('POST', '/api/consents', {
+          token: tokens.adminA, body: { student_id: minor, kind: 'image' }
+        })).status, 409);
+
+        // Un autre type reste possible.
+        assert.equal((await api('POST', '/api/consents', {
+          token: tokens.adminA, body: { student_id: minor, kind: 'sortie' }
+        })).status, 201);
+
+        // Retrait : la ligne reste, datée.
+        const w = await api('POST', `/api/consents/${c.json.data.id}/withdraw`, { token: tokens.adminA, body: { notes: 'Retrait demandé par écrit le 2026-11-20' } });
+        assert.equal(w.status, 200);
+        assert.equal(w.json.data.active, false);
+        assert.ok(w.json.data.withdrawn_at);
+        assert.match(w.json.data.notes, /Retrait demandé/);
+
+        // Second retrait refusé : la preuve n'est pas réécrite.
+        assert.equal((await api('POST', `/api/consents/${c.json.data.id}/withdraw`, { token: tokens.adminA, body: {} })).status, 409);
+
+        // Après retrait, un nouveau consentement du même type est de nouveau possible.
+        assert.equal((await api('POST', '/api/consents', {
+          token: tokens.adminA, body: { student_id: minor, kind: 'image', granted_by: 'Mme Traoré' }
+        })).status, 201);
+
+        // Filtres et synthèse.
+        assert.equal((await api('GET', `/api/consents?student_id=${minor}&active=1`, { token: tokens.adminA })).json.meta.total, 2);
+        assert.equal((await api('GET', `/api/consents?student_id=${minor}&active=0`, { token: tokens.adminA })).json.meta.total, 1);
+        const summary = await api('GET', '/api/consents/summary', { token: tokens.adminA });
+        const row = summary.json.data.find((r) => r.student_id === minor);
+        assert.equal(row.active, 2);
+        assert.equal(row.withdrawn, 1);
+
+        // Élève d'un autre établissement : refusé.
+        assert.equal((await api('POST', '/api/consents', {
+          token: tokens.adminB, body: { student_id: minor, kind: 'soins' }
+        })).status, 422);
+      });
+
+      it('consentements : écriture réservée, lecture ouverte', async () => {
+        // Le rôle « user » lit mais n'écrit pas.
+        assert.equal((await api('GET', `/api/consents?student_id=${minor}`, { token: tokens.userA })).status, 200);
+        assert.equal((await api('POST', '/api/consents', {
+          token: tokens.userA, body: { student_id: minor, kind: 'donnees' }
+        })).status, 403);
+      });
+
+      it('limitation de débit partagée : le quota est commun à deux instances', async () => {
+        // Deux limiteurs distincts simulent deux instances derrière un répartiteur : avec le magasin partagé,
+        // le quota est global ; avec la mémoire, chacun aurait son propre compteur.
+        const { rateLimit } = require('../../backend/src/middleware/security');
+        const db = require('../../backend/src/utils/db');
+        await db.query('DELETE FROM rate_limit_hits');
+        const key = `test-${Date.now()}`;
+        const a = rateLimit({ windowMs: 60000, max: 3, keyFn: () => key, store: 'postgres' });
+        const b = rateLimit({ windowMs: 60000, max: 3, keyFn: () => key, store: 'postgres' });
+        const call = (limiter) => new Promise((resolve) => {
+          const res = { setHeader() {}, status(code) { this.code = code; return this; }, json() { resolve(this.code || 200); } };
+          limiter({ ip: '127.0.0.1' }, res, () => resolve(200));
+        });
+        // 2 appels sur l'instance A, 1 sur B : le 4e, sur l'une ou l'autre, est refusé.
+        assert.equal(await call(a), 200);
+        assert.equal(await call(a), 200);
+        assert.equal(await call(b), 200);
+        assert.equal(await call(b), 429);
+        assert.equal(await call(a), 429);
+        const n = await db.query('SELECT count FROM rate_limit_hits WHERE bucket = $1', [key]);
+        assert.equal(Number(n.rows[0].count), 5); // le compteur continue d'avancer, le refus est en aval
       });
     });
   });

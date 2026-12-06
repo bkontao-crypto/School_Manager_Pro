@@ -1,5 +1,5 @@
 # Feuille de route de suivi — SCHOOL MANAGER PRO
-**Version :** 2.23.0 — **Date :** 2026-12-06
+**Version :** 2.26.0 — **Date :** 2026-12-06
 Le détail des corrections issues de l'audit est dans `docs/AUDIT_SUIVI.md`.
 
 ## Fait (socle)
@@ -42,16 +42,20 @@ Le détail des corrections issues de l'audit est dans `docs/AUDIT_SUIVI.md`.
 - [x] Affichage sur téléphone : menu en panneau, en-tête et barres d'outils adaptés (v2.22.0)
 - [x] Aide & Support : écran réel (contact du support configurable, informations de diagnostic, copie) — plus de mention « À venir » (v2.23.0)
 - [x] Affiche d'accueil sur téléphone : image au-dessus, texte en dessous, plus de superposition (v2.23.0)
+- [x] Vie scolaire : discipline (Art. 22), calendrier et événements (Art. 31), tickets de demandes et d'incidents (Art. 34) — migration 036 (v2.24.0)
+- [x] PWA : saisie des présences hors ligne, synchronisation idempotente au retour du réseau, arbitrage explicite des conflits, correction d'une présence (`PATCH /api/attendances/:id`) — migration 037 (v2.25.0)
+- [x] Sécurité : journal de consultation des dossiers de mineurs (Art. 71), gestion des consentements (Art. 60), limitation de débit partagée entre instances, audit des dépendances exploitable en intégration — migrations 038 et 039 (v2.26.0)
 - [x] Exports Excel (CSV) des élèves, notes et paiements (v2.21.0)
 - [x] Reçus de paiement en PDF avec montant en lettres, côté administration et portail parent (v2.20.0)
 - [x] Audit de sécurité final et plafond journalier de SMS / WhatsApp (v2.19.0)
 - [x] PDF des factures et avoirs joints aux e-mails + téléchargement (v2.18.0)
 - [x] Rappels d'impayés aux parents (manuel et automatique) par SMS, WhatsApp, e-mail (v2.17.0)
+- [x] Présences **hors connexion** (§8.5) : appel de classe sur l'appareil, file locale sans donnée nominative, synchronisation idempotente, arbitrage explicite des conflits, correction d'une présence (v2.25.0)
 - [ ] Notifications : fournisseur réel à configurer (compte Twilio, numéro expéditeur, modèles WhatsApp approuvés par Meta pour écrire hors fenêtre de 24 h)
 - [x] Vie scolaire — **discipline** (Art. 22) : incidents par élève, gravité, sanction avec période, historique et classement (v2.24.0)
 - [x] Vie scolaire — **calendrier et événements** (Art. 31) : événements datés, catégories, classe et public concernés, vue par période, prochains événements (v2.24.0)
 - [x] Vie scolaire — **tickets de demandes et d'incidents** (Art. 34) : référence TCK-000001 par établissement, priorité, affectation, fil de messages, cycle de statuts (v2.24.0)
 
 ## Risques
-- Données de mineurs : durcir les accès (journal de consultation, rôles fins) avant mise en production.
+- Données de mineurs : le journal de consultation et les consentements sont en place (v2.26.0). Restent à traiter : cookie `HttpOnly` à la place de `localStorage`, politiques PostgreSQL par ligne, authentification renforcée du Superadmin, test d'intrusion par un tiers.
 - Jeton stocké dans le navigateur (`localStorage`) : acceptable avec la CSP stricte ; à remplacer par un cookie `HttpOnly` si l'exposition l'exige.

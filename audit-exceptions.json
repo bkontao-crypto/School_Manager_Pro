@@ -1,0 +1,4 @@
+{
+  "_comment": "Exceptions à l'audit des dépendances. Chaque exception doit être justifiée et datée ; elle ne dispense pas de corriger la vulnérabilité. Une exception ne couvre qu'un paquet et un niveau de gravité précis.",
+  "exceptions": []
+}

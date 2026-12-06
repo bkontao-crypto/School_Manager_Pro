@@ -70,6 +70,9 @@
                     <a href="#" data-module="documents" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
                         <span class="text-sm">Documents</span>
                     </a>
+                    <a href="#" data-module="consents" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Consentements</span>
+                    </a>
                     </div>
                 </div>
                 <div class="nav-group-wrap" data-group-wrap>
@@ -100,6 +103,13 @@
                     </a>
                     <a href="#" data-module="attendances" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
                         <span class="text-sm">Présences</span>
+                    </a>
+                    <a href="#" data-module="attendance-roll" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Appel de la classe</span>
+                    </a>
+                    <a href="#" data-module="sync-status" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Synchronisation</span>
+                        <span data-att-queue class="hidden ml-auto min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-white text-[11px] font-bold flex items-center justify-center"></span>
                     </a>
                     <a href="#" data-module="discipline" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
                         <span class="text-sm">Discipline</span>
@@ -442,6 +452,7 @@
 
     <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm rounded-lg px-4 py-3 text-sm font-medium text-white shadow-lg" role="status"></div>
 
+    <script src="/offline-attendance.js" defer></script>
     <script src="/app.js" defer></script>
     <script src="/invoices.js" defer></script>
 </body>

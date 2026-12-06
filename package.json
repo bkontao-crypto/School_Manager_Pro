@@ -1,6 +1,6 @@
 {
   "name": "school-manager-pro",
-  "version": "2.24.0",
+  "version": "2.26.0",
   "description": "SCHOOL MANAGER PRO - ERP scolaire universel",
   "private": true,
   "main": "backend/src/index.js",
