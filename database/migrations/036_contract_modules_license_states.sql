@@ -11,11 +11,11 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS modules TEXT[];
 
 -- Statuts stockés : preparation, trial (essai), active, suspended, terminated (résilié, final).
 -- « Expiré » et « en attente de renouvellement » sont calculés à partir de la date de fin de licence.
--- NOT VALID : les lignes existantes ne sont pas revérifiées, seules les nouvelles écritures le sont.
-DO $$ BEGIN
-  ALTER TABLE tenants ADD CONSTRAINT tenants_status_check
-    CHECK (status IN ('preparation', 'trial', 'active', 'suspended', 'terminated')) NOT VALID;
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- Une éventuelle contrainte homonyme plus restrictive est d'abord retirée (sinon « trial » et « terminated » seraient refusés
+-- sans erreur visible) ; NOT VALID : les lignes existantes ne sont pas revérifiées, seules les nouvelles écritures le sont.
+ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_status_check;
+ALTER TABLE tenants ADD CONSTRAINT tenants_status_check
+  CHECK (status IN ('preparation', 'trial', 'active', 'suspended', 'terminated')) NOT VALID;
 
 CREATE OR REPLACE FUNCTION tenants_copy_plan_modules() RETURNS trigger AS $fn$
 BEGIN
