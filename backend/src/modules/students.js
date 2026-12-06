@@ -11,6 +11,7 @@ const { checkPhoto, PHOTO_REQUIREMENTS } = require('../utils/image');
 const { sendCsv, EXPORT_MAX } = require('../utils/csv');
 const { renderReportCard, filename, sendPdf } = require('../utils/reportCardPdf');
 const { loadProfile, loadReportCard, periodKey } = require('../utils/studentData');
+const { logMinorAccess } = require('../utils/minorAccess');
 
 const router = express.Router();
 const STATUSES = ['active', 'inactive', 'suspended', 'graduated', 'transferred'];
@@ -104,6 +105,8 @@ router.get('/:id/profile', wrap(async (req, res) => {
   checkId(req);
   const data = await loadProfile(req.tenantId, req.params.id);
   if (!data) throw new HttpError(404, 'Élève introuvable.');
+  // Dossier d'un mineur : la consultation est tracée (Art. 71).
+  await logMinorAccess(req, { studentId: req.params.id, action: 'profile.read' });
   res.json({ data });
 }));
 
@@ -152,6 +155,7 @@ router.get('/:id/photo', wrap(async (req, res) => {
     `SELECT p.photo, p.mime FROM student_photos p JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id
       WHERE p.student_id = $1 AND p.tenant_id = $2 AND s.deleted_at IS NULL`, [req.params.id, req.tenantId]);
   if (!r.rows.length) throw new HttpError(404, 'Aucune photo.');
+  await logMinorAccess(req, { studentId: req.params.id, action: 'photo.read' });
   res.setHeader('Content-Type', r.rows[0].mime);
   res.setHeader('Cache-Control', 'private, no-cache');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -215,6 +219,7 @@ router.get('/:id/report-card.pdf', wrap(async (req, res) => {
   if (errors.length) return invalid(res, errors);
   const data = await loadReportCard(req.tenantId, req.params.id, f);
   if (!data) throw new HttpError(404, 'Élève introuvable.');
+  await logMinorAccess(req, { studentId: req.params.id, action: 'report_card.pdf' });
   const t = await db.query('SELECT name FROM tenants WHERE id = $1', [req.tenantId]);
   sendPdf(res, renderReportCard(data, t.rows[0] && t.rows[0].name), filename(data.student));
 }));
@@ -224,6 +229,7 @@ router.get('/:id/report-card', wrap(async (req, res) => {
   if (errors.length) return invalid(res, errors);
   const data = await loadReportCard(req.tenantId, req.params.id, f);
   if (!data) throw new HttpError(404, 'Élève introuvable.');
+  await logMinorAccess(req, { studentId: req.params.id, action: 'report_card.read' });
   res.json({ data });
 }));
 
