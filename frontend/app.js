@@ -847,6 +847,9 @@ async function openModule(key, opts = {}) {
   if (key === 'settings') return openSettings();
   if (key === 'invoices') return openInvoices(opts);
   if (key === 'help') return openHelp();
+  if (key === 'discipline') return openDiscipline();
+  if (key === 'events') return openEvents();
+  if (key === 'tickets') return openTickets();
   if (!cfg) { moduleView.innerHTML = '<p class="p-6 text-slate-500">Section inconnue.</p>'; return; }
   const EXPORTABLE = { students: 'eleves.csv', grades: 'notes.csv', payments: 'paiements.csv' };
   if (listState.key !== key) { listState.key = key; listState.offset = 0; listState.q = ''; }
@@ -1156,6 +1159,273 @@ async function openHelp() {
       else toast('Copie non disponible dans ce navigateur.', 'err');
     } catch (e) { toast('Copie impossible.', 'err'); }
   });
+}
+
+// ---------------------------------------------------------------- Vie scolaire : discipline, calendrier, tickets
+const DISCIPLINE_LABELS = {
+  category: { retard: 'Retard', absence_non_justifiee: 'Absence non justifiée', indiscipline: 'Indiscipline', violence: 'Violence', materiel: 'Dégât matériel', autre: 'Autre' },
+  severity: { mineur: 'Mineur', moyen: 'Moyen', grave: 'Grave' },
+  status: { ouvert: 'Ouvert', traite: 'Traité', clos: 'Clos' }
+};
+const EVENT_LABELS = { reunion: 'Réunion', examen: 'Examen', sortie: 'Sortie', vacances: 'Vacances', ceremonie: 'Cérémonie', autre: 'Autre' };
+const TICKET_LABELS = {
+  category: { technique: 'Technique', pedagogique: 'Pédagogique', financier: 'Financier', materiel: 'Matériel', autre: 'Autre' },
+  priority: { basse: 'Basse', normale: 'Normale', haute: 'Haute', urgente: 'Urgente' },
+  status: { ouvert: 'Ouvert', en_cours: 'En cours', resolu: 'Résolu', clos: 'Clos' }
+};
+const BADGE = {
+  mineur: 'bg-slate-100 text-slate-700', moyen: 'bg-amber-50 text-amber-700', grave: 'bg-red-50 text-red-700',
+  ouvert: 'bg-blue-50 text-blue-700', traite: 'bg-emerald-50 text-emerald-700', clos: 'bg-slate-100 text-slate-600',
+  en_cours: 'bg-amber-50 text-amber-700', resolu: 'bg-emerald-50 text-emerald-700',
+  basse: 'bg-slate-100 text-slate-600', normale: 'bg-blue-50 text-blue-700', haute: 'bg-amber-50 text-amber-700', urgente: 'bg-red-50 text-red-700'
+};
+const badge = (value, text) => `<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${BADGE[value] || 'bg-slate-100 text-slate-600'}">${escapeHtml(text || value)}</span>`;
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dateTime = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
+// --- Discipline (Art. 22)
+async function openDiscipline() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('discipline');
+  const [list, summary] = await Promise.all([
+    get('/api/discipline?limit=50'),
+    get('/api/discipline/summary').catch(() => ({ data: [] }))
+  ]);
+  const items = rows(list);
+  const top = rows(summary).slice(0, 5);
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Vie scolaire</p><h2 class="text-2xl font-bold text-slate-900">Discipline</h2></div>
+    <div class="flex flex-wrap gap-2"><select id="disc-status" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" aria-label="Filtrer par statut">
+      <option value="">Tous les statuts</option>${Object.entries(DISCIPLINE_LABELS.status).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      ${writable ? '<button id="disc-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Signaler un incident</button>' : ''}</div></div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <section class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-3">Incidents (${fmtNumber(list.meta ? list.meta.total : items.length)})</h3>
+        <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">
+          <th class="py-3 px-3 first:pl-4">Date</th><th class="py-3 px-3">Élève</th><th class="py-3 px-3">Motif</th><th class="py-3 px-3">Gravité</th><th class="py-3 px-3">Statut</th><th class="py-3 pr-2">Action</th></tr></thead>
+          <tbody id="disc-rows"></tbody></table></div>
+        <p id="disc-empty" class="hidden py-8 text-center text-slate-400">Aucun incident enregistré.</p>
+      </section>
+      <section class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-1">Élèves les plus concernés</h3>
+        <p class="text-xs text-slate-500 mb-3">Classement par incidents graves, puis par nombre d'incidents.</p>
+        ${top.length ? `<div class="space-y-2">${top.map((s) => `<div class="flex items-center justify-between text-sm border-b border-slate-100 pb-2 last:border-0">
+          <div><p class="font-semibold text-slate-800">${escapeHtml(s.student_name)}</p><p class="text-xs text-slate-500">${escapeHtml(s.matricule)} · dernier le ${displayDate(s.last_incident)}</p></div>
+          <div class="text-right shrink-0 ml-2">${s.serious ? badge('grave', `${s.serious} grave(s)`) : ''} <span class="text-slate-600 text-xs">${s.incidents} au total</span></div></div>`).join('')}</div>`
+          : '<p class="text-sm text-slate-400">Aucun incident : rien à signaler.</p>'}
+      </section>
+    </div>`;
+
+  const paint = (data) => {
+    const tbody = $('disc-rows');
+    $('disc-empty').classList.toggle('hidden', data.length > 0);
+    tbody.innerHTML = data.map((d) => `<tr class="border-b border-slate-100 hover:bg-slate-50/70">
+      <td class="py-3 px-3 first:pl-4 whitespace-nowrap text-slate-700">${displayDate(d.occurred_on)}</td>
+      <td class="py-3 px-3"><span class="font-medium text-slate-800">${escapeHtml(d.student_name)}</span><span class="block text-xs text-slate-400">${escapeHtml(d.class_name || 'Sans classe')}</span></td>
+      <td class="py-3 px-3 text-slate-700">${escapeHtml(DISCIPLINE_LABELS.category[d.category] || d.category)}<span class="block text-xs text-slate-400 max-w-xs truncate">${escapeHtml(d.description)}</span></td>
+      <td class="py-3 px-3">${badge(d.severity, DISCIPLINE_LABELS.severity[d.severity])}</td>
+      <td class="py-3 px-3">${badge(d.status, DISCIPLINE_LABELS.status[d.status])}</td>
+      <td class="py-3 pr-2 whitespace-nowrap">${writable ? `<button type="button" data-disc="${escapeHtml(d.id)}" class="text-blue-600 hover:underline">Ouvrir</button>` : ''}</td></tr>`).join('');
+    tbody.querySelectorAll('[data-disc]').forEach((b) => b.addEventListener('click', () => {
+      const d = data.find((x) => x.id === b.dataset.disc);
+      if (d) disciplineDetail(d);
+    }));
+  };
+  paint(items);
+
+  $('disc-status').addEventListener('change', async (ev) => {
+    const q = ev.target.value ? `?status=${ev.target.value}&limit=50` : '?limit=50';
+    try { paint(rows(await get(`/api/discipline${q}`))); } catch (e) { toast(e.message, 'err'); }
+  });
+
+  if (writable) $('disc-add').addEventListener('click', () => formModal({
+    title: 'Signaler un incident',
+    fields: [
+      { name: 'student_id', label: 'Élève', type: 'student', required: true },
+      { name: 'class_id', label: 'Classe', type: 'class', clearable: true },
+      { name: 'occurred_on', label: 'Date des faits', type: 'date', required: true },
+      { name: 'category', label: 'Motif', type: 'select', required: true, options: Object.entries(DISCIPLINE_LABELS.category) },
+      { name: 'severity', label: 'Gravité', type: 'select', required: true, options: Object.entries(DISCIPLINE_LABELS.severity) },
+      { name: 'description', label: 'Description des faits', type: 'textarea', required: true }
+    ],
+    values: { occurred_on: isoDate(new Date()), category: 'indiscipline', severity: 'mineur' },
+    onSubmit: async (data) => { await api('POST', '/api/discipline', data); toast('Incident enregistré.'); openDiscipline(); }
+  }));
+}
+
+// Fiche d'un incident : sanction, statut, historique. Les modifications sont enregistrées une par une.
+function disciplineDetail(d) {
+  const writable = canWrite('discipline');
+  const p = openModal(`<h3 id="modal-title" class="font-bold text-lg text-slate-900">${escapeHtml(d.student_name)} — ${escapeHtml(DISCIPLINE_LABELS.category[d.category] || d.category)}</h3>
+    <p class="text-xs text-slate-500 mt-1">${displayDate(d.occurred_on)} · ${escapeHtml(d.class_name || 'Sans classe')} · signalé par ${escapeHtml(d.reported_by_name || '—')}</p>
+    <p class="mt-3 text-sm text-slate-700 whitespace-pre-line">${escapeHtml(d.description)}</p>
+    <dl class="mt-4 text-sm space-y-2 border-t border-slate-100 pt-3">
+      <div class="flex justify-between"><dt class="text-slate-500">Gravité</dt><dd>${badge(d.severity, DISCIPLINE_LABELS.severity[d.severity])}</dd></div>
+      <div class="flex justify-between"><dt class="text-slate-500">Statut</dt><dd>${badge(d.status, DISCIPLINE_LABELS.status[d.status])}</dd></div>
+      <div class="flex justify-between"><dt class="text-slate-500">Sanction</dt><dd class="font-semibold text-slate-800 text-right">${escapeHtml(d.sanction || 'Aucune')}</dd></div>
+      ${d.sanction_start ? `<div class="flex justify-between"><dt class="text-slate-500">Période</dt><dd class="text-slate-700">du ${displayDate(d.sanction_start)} au ${displayDate(d.sanction_end)}</dd></div>` : ''}
+    </dl>
+    ${writable ? `<form id="disc-form" class="mt-4 space-y-3 border-t border-slate-100 pt-3">
+      <label class="block text-xs font-semibold text-slate-600">Sanction<textarea name="sanction" rows="2" class="${INPUT_CLS}">${escapeHtml(d.sanction || '')}</textarea></label>
+      <div class="grid grid-cols-2 gap-2"><label class="block text-xs font-semibold text-slate-600">Début<input name="sanction_start" type="date" value="${escapeHtml(d.sanction_start || '')}" class="${INPUT_CLS}"></label>
+      <label class="block text-xs font-semibold text-slate-600">Fin<input name="sanction_end" type="date" value="${escapeHtml(d.sanction_end || '')}" class="${INPUT_CLS}"></label></div>
+      <label class="block text-xs font-semibold text-slate-600">Statut<select name="status" class="${INPUT_CLS}">${Object.entries(DISCIPLINE_LABELS.status).map(([k, v]) => `<option value="${k}" ${k === d.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <p id="disc-form-error" class="text-sm text-red-600 min-h-5" role="alert"></p>
+      <div class="flex justify-end gap-2"><button type="button" data-modal-cancel class="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700">Fermer</button>
+      <button class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Enregistrer</button></div></form>`
+      : '<div class="mt-4 flex justify-end"><button type="button" data-modal-cancel class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Fermer</button></div>'}`);
+  $('modal-box').querySelector('[data-modal-cancel]').addEventListener('click', () => closeModal(null));
+  const form = $('disc-form');
+  if (!form) return p;
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = {};
+    for (const name of ['sanction', 'sanction_start', 'sanction_end', 'status']) {
+      const v = form.elements[name].value.trim();
+      body[name] = v === '' ? null : v;
+    }
+    if (body.status === null) delete body.status;
+    try { await api('PATCH', `/api/discipline/${encodeURIComponent(d.id)}`, body); closeModal(true); toast('Incident mis à jour.'); openDiscipline(); }
+    catch (e) { $('disc-form-error').textContent = e.message; }
+  });
+  return p;
+}
+
+// --- Calendrier et événements (Art. 31)
+async function openEvents() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('events');
+  const now = new Date();
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  let from = isoDate(first); let to = isoDate(last);
+  let data = [];
+
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Vie scolaire</p><h2 class="text-2xl font-bold text-slate-900">Calendrier et événements</h2></div>
+    <div class="flex flex-wrap gap-2 items-end"><label class="text-xs font-semibold text-slate-600">Du<input id="ev-from" type="date" value="${from}" class="${INPUT_CLS}"></label>
+    <label class="text-xs font-semibold text-slate-600">Au<input id="ev-to" type="date" value="${to}" class="${INPUT_CLS}"></label>
+    ${writable ? '<button id="ev-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Nouvel événement</button>' : ''}</div></div>
+    <section class="bg-white rounded-2xl border border-slate-200 p-5"><div class="flex justify-between items-center mb-3"><h3 class="font-bold">Événements de la période</h3><span id="ev-count" class="text-xs text-slate-500"></span></div>
+    <div id="ev-list" class="space-y-2"></div></section>`;
+
+  const paint = () => {
+    $('ev-count').textContent = `${fmtNumber(data.length)} événement(s)`;
+    $('ev-list').innerHTML = data.length ? data.map((e) => `<div class="flex items-start gap-3 border-b border-slate-100 pb-3 last:border-0">
+      <div class="w-14 shrink-0 text-center rounded-lg bg-slate-50 border border-slate-200 py-1.5"><p class="text-[10px] uppercase text-slate-500">${new Date(e.starts_at).toLocaleDateString('fr-FR', { month: 'short' })}</p><p class="text-lg font-bold text-slate-800 leading-none">${new Date(e.starts_at).getDate()}</p></div>
+      <div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><p class="font-semibold text-slate-800">${escapeHtml(e.title)}</p><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">${escapeHtml(EVENT_LABELS[e.category] || e.category)}</span></div>
+        <p class="text-xs text-slate-500">${e.all_day ? 'Toute la journée' : dateTime(e.starts_at)}${e.location ? ` · ${escapeHtml(e.location)}` : ''}${e.class_name ? ` · ${escapeHtml(e.class_name)}` : ''}</p>
+        ${e.description ? `<p class="text-sm text-slate-600 mt-1">${escapeHtml(e.description)}</p>` : ''}</div>
+      ${writable ? `<button type="button" data-ev-del="${escapeHtml(e.id)}" class="text-red-600 hover:underline text-sm shrink-0">Supprimer</button>` : ''}</div>`).join('')
+      : '<p class="py-8 text-center text-slate-400">Aucun événement sur cette période.</p>';
+    $('ev-list').querySelectorAll('[data-ev-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await confirmDialog('Supprimer cet événement ?', 'Cette action est définitive.'))) return;
+      try { await api('DELETE', `/api/events/${encodeURIComponent(b.dataset.evDel)}`); toast('Événement supprimé.'); load(); } catch (e) { toast(e.message, 'err'); }
+    }));
+  };
+  const load = async () => {
+    try { data = rows(await get(`/api/events?from=${from}&to=${to}&limit=500`)); paint(); }
+    catch (e) { $('ev-list').innerHTML = `<p class="py-6 text-red-600">${escapeHtml(e.message)}</p>`; }
+  };
+  $('ev-from').addEventListener('change', (ev) => { from = ev.target.value; load(); });
+  $('ev-to').addEventListener('change', (ev) => { to = ev.target.value; load(); });
+  if (writable) $('ev-add').addEventListener('click', () => formModal({
+    title: 'Nouvel événement',
+    fields: [
+      { name: 'title', label: 'Titre', required: true },
+      { name: 'category', label: 'Catégorie', type: 'select', required: true, options: Object.entries(EVENT_LABELS) },
+      { name: 'starts_at', label: 'Début (date et heure)', type: 'datetime-local', required: true },
+      { name: 'ends_at', label: 'Fin (facultative)', type: 'datetime-local' },
+      { name: 'location', label: 'Lieu' },
+      { name: 'class_id', label: 'Classe concernée', type: 'class', clearable: true },
+      { name: 'audience', label: 'Public', type: 'select', required: true, options: [['tous', 'Tout le monde'], ['enseignants', 'Enseignants'], ['parents', 'Parents'], ['eleves', 'Élèves']] },
+      { name: 'description', label: 'Description', type: 'textarea' }
+    ],
+    values: { category: 'reunion', audience: 'tous' },
+    onSubmit: async (data) => {
+      // datetime-local donne « 2026-12-10T09:00 » : l'API attend un horodatage ISO complet.
+      const body = { ...data };
+      for (const k of ['starts_at', 'ends_at']) if (body[k]) body[k] = new Date(body[k]).toISOString();
+      await api('POST', '/api/events', body); toast('Événement créé.'); load();
+    }
+  }));
+  load();
+}
+
+// --- Tickets de demandes et d'incidents (Art. 34)
+async function openTickets() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('tickets');
+  let filter = '';
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Assistance interne</p><h2 class="text-2xl font-bold text-slate-900">Tickets et incidents</h2></div>
+    <div class="flex flex-wrap gap-2"><select id="tk-status" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" aria-label="Filtrer par statut">
+      <option value="">Tous les statuts</option>${Object.entries(TICKET_LABELS.status).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      ${writable ? '<button id="tk-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Ouvrir un ticket</button>' : ''}</div></div>
+    <section class="bg-white rounded-2xl border border-slate-200 p-5"><div class="flex justify-between items-center mb-3"><h3 class="font-bold">Tickets</h3><span id="tk-count" class="text-xs text-slate-500"></span></div>
+    <div id="tk-list" class="space-y-2"></div></section>`;
+
+  const paint = (data) => {
+    $('tk-count').textContent = `${fmtNumber(data.length)} ticket(s)`;
+    $('tk-list').innerHTML = data.length ? data.map((t) => `<button type="button" data-tk="${escapeHtml(t.id)}" class="w-full text-left border border-slate-200 rounded-xl p-3 hover:border-blue-300 hover:bg-blue-50/30 transition-colors">
+      <div class="flex flex-wrap items-center gap-2"><span class="text-xs font-mono text-slate-500">${escapeHtml(t.reference)}</span><p class="font-semibold text-slate-800">${escapeHtml(t.subject)}</p>
+        ${badge(t.priority, TICKET_LABELS.priority[t.priority])}${badge(t.status, TICKET_LABELS.status[t.status])}</div>
+      <p class="text-xs text-slate-500 mt-1">${escapeHtml(TICKET_LABELS.category[t.category] || t.category)} · ouvert par ${escapeHtml(t.opened_by_name || '—')} le ${dateTime(t.created_at)}${t.assigned_to_name ? ` · affecté à ${escapeHtml(t.assigned_to_name)}` : ''}${t.message_count ? ` · ${t.message_count} message(s)` : ''}</p></button>`).join('')
+      : '<p class="py-8 text-center text-slate-400">Aucun ticket.</p>';
+    $('tk-list').querySelectorAll('[data-tk]').forEach((b) => b.addEventListener('click', () => ticketDetail(b.dataset.tk)));
+  };
+  const load = async () => {
+    try { paint(rows(await get(`/api/tickets?limit=50${filter}`))); }
+    catch (e) { $('tk-list').innerHTML = `<p class="py-6 text-red-600">${escapeHtml(e.message)}</p>`; }
+  };
+  $('tk-status').addEventListener('change', (ev) => { filter = ev.target.value ? `&status=${ev.target.value}` : ''; load(); });
+  if (writable) $('tk-add').addEventListener('click', () => formModal({
+    title: 'Ouvrir un ticket',
+    fields: [
+      { name: 'subject', label: 'Objet', required: true },
+      { name: 'category', label: 'Catégorie', type: 'select', required: true, options: Object.entries(TICKET_LABELS.category) },
+      { name: 'priority', label: 'Priorité', type: 'select', required: true, options: Object.entries(TICKET_LABELS.priority) },
+      { name: 'description', label: 'Description', type: 'textarea', required: true }
+    ],
+    values: { category: 'autre', priority: 'normale' },
+    onSubmit: async (data) => { await api('POST', '/api/tickets', data); toast('Ticket ouvert.'); load(); }
+  }));
+  load();
+}
+
+async function ticketDetail(id) {
+  let t;
+  try { t = (await get(`/api/tickets/${encodeURIComponent(id)}`)).data; }
+  catch (e) { toast(e.message, 'err'); return; }
+  const writable = canWrite('tickets');
+  const p = openModal(`<div class="flex flex-wrap items-center gap-2"><span class="text-xs font-mono text-slate-500">${escapeHtml(t.reference)}</span>${badge(t.priority, TICKET_LABELS.priority[t.priority])}${badge(t.status, TICKET_LABELS.status[t.status])}</div>
+    <h3 id="modal-title" class="font-bold text-lg text-slate-900 mt-1">${escapeHtml(t.subject)}</h3>
+    <p class="text-xs text-slate-500 mt-1">Ouvert par ${escapeHtml(t.opened_by_name || '—')} le ${dateTime(t.created_at)}${t.assigned_to_name ? ` · affecté à ${escapeHtml(t.assigned_to_name)}` : ''}</p>
+    <p class="mt-3 text-sm text-slate-700 whitespace-pre-line">${escapeHtml(t.description)}</p>
+    <div class="mt-4 border-t border-slate-100 pt-3"><h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Fil (${t.messages.length})</h4>
+      <div id="tk-thread" class="space-y-2 max-h-64 overflow-y-auto">${t.messages.length ? t.messages.map((m) => `<div class="rounded-lg bg-slate-50 p-2.5"><p class="text-xs text-slate-500">${escapeHtml(m.author_name || '—')} · ${dateTime(m.created_at)}</p><p class="text-sm text-slate-700 whitespace-pre-line">${escapeHtml(m.body)}</p></div>`).join('') : '<p class="text-sm text-slate-400">Aucun message.</p>'}</div></div>
+    ${writable ? `<form id="tk-msg" class="mt-3 flex gap-2"><input name="body" placeholder="Ajouter un message…" class="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm" ${t.status === 'clos' ? 'disabled' : ''}>
+      <button class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold" ${t.status === 'clos' ? 'disabled' : ''}>Envoyer</button></form>
+      <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"><label class="text-xs font-semibold text-slate-600">Statut<select id="tk-set-status" class="${INPUT_CLS}">${Object.entries(TICKET_LABELS.status).map(([k, v]) => `<option value="${k}" ${k === t.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="text-xs font-semibold text-slate-600">Priorité<select id="tk-set-priority" class="${INPUT_CLS}">${Object.entries(TICKET_LABELS.priority).map(([k, v]) => `<option value="${k}" ${k === t.priority ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <button type="button" id="tk-save" class="self-end px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-semibold">Mettre à jour</button></div>
+      <p id="tk-error" class="text-sm text-red-600 min-h-5 mt-1" role="alert"></p>`
+      : ''}
+    <div class="mt-3 flex justify-end"><button type="button" data-modal-cancel class="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700">Fermer</button></div>`);
+  $('modal-box').querySelector('[data-modal-cancel]').addEventListener('click', () => closeModal(null));
+  const msgForm = $('tk-msg');
+  if (msgForm) msgForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = msgForm.elements.body.value.trim();
+    if (!body) return;
+    try { await api('POST', `/api/tickets/${encodeURIComponent(id)}/messages`, { body }); closeModal(true); toast('Message ajouté.'); ticketDetail(id); }
+    catch (e) { $('tk-error').textContent = e.message; }
+  });
+  const save = $('tk-save');
+  if (save) save.addEventListener('click', async () => {
+    try {
+      await api('PATCH', `/api/tickets/${encodeURIComponent(id)}`, { status: $('tk-set-status').value, priority: $('tk-set-priority').value });
+      closeModal(true); toast('Ticket mis à jour.'); openTickets();
+    } catch (e) { $('tk-error').textContent = e.message; }
+  });
+  return p;
 }
 
 async function openReports() {
