@@ -1,0 +1,25 @@
+/* Thème sombre (préférence utilisateur, migration 040).
+   Activé par la classe `dark` sur <html>. Les couleurs sont posées en variables
+   pour ne pas dépendre de la génération Tailwind (CSP stricte, aucun script). */
+html.dark { color-scheme: dark; }
+html.dark body { background: #0b1220; color: #e2e8f0; }
+html.dark .bg-white { background-color: #111a2b !important; }
+html.dark .bg-slate-50 { background-color: #0f1726 !important; }
+html.dark .bg-slate-100 { background-color: #0b1220 !important; }
+html.dark .text-ink { color: #f1f5f9 !important; }
+html.dark .text-slate-800, html.dark .text-slate-700 { color: #cbd5e1 !important; }
+html.dark .text-slate-600, html.dark .text-slate-500 { color: #94a3b8 !important; }
+html.dark .border-slate-200, html.dark .border-slate-100 { border-color: #1e293b !important; }
+html.dark .divide-slate-100 > * + * { border-color: #1e293b !important; }
+html.dark thead.bg-slate-50 { background-color: #0f1726 !important; }
+html.dark tr:hover { background-color: #16213a !important; }
+html.dark input, html.dark select, html.dark textarea {
+  background-color: #0f1726 !important; color: #e2e8f0 !important; border-color: #1e293b !important;
+}
+html.dark .bg-slate-200 { background-color: #1e293b !important; color: #e2e8f0 !important; }
+html.dark .bg-emerald-50 { background-color: #052e21 !important; }
+html.dark .bg-emerald-100 { background-color: #064e3b !important; }
+html.dark .text-emerald-800, html.dark .text-emerald-700 { color: #6ee7b7 !important; }
+html.dark .bg-slate-100.text-slate-600 { background-color: #1e293b !important; color: #cbd5e1 !important; }
+html.dark #modal-box { background-color: #111a2b !important; color: #e2e8f0; }
+html.dark .shadow-lg, html.dark .shadow-2xl { box-shadow: 0 10px 30px -12px rgba(0,0,0,.8) !important; }

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/assets/fontawesome.css">
     <link rel="stylesheet" href="/styles/tailwind.css">
     <link rel="stylesheet" href="/styles/main.css">
+    <link rel="stylesheet" href="/styles/dark.css">
 </head>
 <body class="h-full flex flex-col antialiased text-slate-800 bg-slate-100">
 
@@ -72,6 +73,24 @@
                     </a>
                     <a href="#" data-module="consents" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
                         <span class="text-sm">Consentements</span>
+                    </a>
+                    <a href="#" data-module="timetable-planner" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Emploi du temps intelligent</span>
+                    </a>
+                    <a href="#" data-module="deliberations" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Délibérations</span>
+                    </a>
+                    <a href="#" data-module="lms" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Cours en ligne</span>
+                    </a>
+                    <a href="#" data-module="cards" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Cartes et QR</span>
+                    </a>
+                    <a href="#" data-module="bulk" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Import et passage</span>
+                    </a>
+                    <a href="#" data-module="public-site" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Vitrine et préinscription</span>
                     </a>
                     </div>
                 </div>
@@ -168,6 +187,9 @@
                     <a href="#" data-module="tickets" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
                         <span class="text-sm">Tickets</span>
                     </a>
+                    <a href="#" data-module="notification-center" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Centre de notifications</span>
+                    </a>
                     </div>
                 </div>
                 <div class="nav-group-wrap" data-group-wrap>
@@ -179,6 +201,9 @@
                     <a href="#" data-module="reports" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
                         <span class="text-sm">Rapports</span>
                     </a>
+                    <a href="#" data-module="intelligence" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Intelligence et pilotage</span>
+                    </a>
                     </div>
                 </div>
                 <div class="nav-group-wrap" data-group-wrap>
@@ -189,6 +214,21 @@
                     <div class="nav-panel hidden space-y-0.5 mt-0.5 mb-1">
                     <a href="#" data-module="settings" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
                         <span class="text-sm">Configuration</span>
+                    </a>
+                    <a href="#" data-module="setup" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Assistant de configuration</span>
+                    </a>
+                    <a href="#" data-module="access" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Accès et profils</span>
+                    </a>
+                    <a href="#" data-module="security" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Sécurité</span>
+                    </a>
+                    <a href="#" data-module="preferences" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Préférences</span>
+                    </a>
+                    <a href="#" data-module="groups" class="nav-link nav-sub flex items-center space-x-3 pl-11 pr-3.5 py-2 rounded-lg">
+                        <span class="text-sm">Groupes scolaires</span>
                     </a>
                     </div>
                 </div>
@@ -453,6 +493,7 @@
     <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm rounded-lg px-4 py-3 text-sm font-medium text-white shadow-lg" role="status"></div>
 
     <script src="/offline-attendance.js" defer></script>
+    <script src="/modules-extra.js" defer></script>
     <script src="/app.js" defer></script>
     <script src="/invoices.js" defer></script>
 </body>

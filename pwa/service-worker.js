@@ -2,11 +2,11 @@
 // - Coquille de l'application (HTML, CSS, JS, polices, icônes) : mise en cache pour un démarrage hors ligne.
 // - L'API (/api/*) n'est JAMAIS mise en cache : les données des élèves et les jetons ne doivent pas rester sur l'appareil.
 // Changer VERSION à chaque livraison : l'ancien cache est supprimé à l'activation.
-const VERSION = '2.26.0';
+const VERSION = '2.27.0';
 const CACHE = `smp-${VERSION}`;
 const SHELL = [
-  '/', '/app.js', '/offline-attendance.js', '/manifest.json',
-  '/styles/tailwind.css', '/styles/main.css', '/assets/fonts.css', '/assets/fontawesome.css',
+  '/', '/app.js', '/modules-extra.js', '/offline-attendance.js', '/manifest.json',
+  '/styles/tailwind.css', '/styles/main.css', '/styles/dark.css', '/assets/fonts.css', '/assets/fontawesome.css',
   '/assets/fonts/inter-Regular.woff', '/assets/fonts/inter-Medium.woff', '/assets/fonts/inter-SemiBold.woff', '/assets/fonts/inter-Bold.woff', '/assets/fonts/inter-ExtraBold.woff',
   '/assets/webfonts/fa-solid-900.woff2', '/assets/webfonts/fa-regular-400.woff2',
   '/assets/img/avatar.svg', '/assets/img/banner-default.svg',

@@ -2760,5 +2760,409 @@ if (!TEST_URL) {
         assert.equal(Number(n.rows[0].count), 5); // le compteur continue d'avancer, le refus est en aval
       });
     });
+
+    // ---------------------------------------------------------------- Compléments (migration 040)
+    describe('Compléments · fonctionnalités partielles et non faites', () => {
+      let studentId;
+      let classId;
+      let teacherId;
+
+      before(async () => {
+        classId = (await api('POST', '/api/classes', { token: tokens.adminA, body: { name: 'CM2-A', level: 'Primaire' } })).json.data.id;
+        studentId = (await api('POST', '/api/students', {
+          token: tokens.adminA, body: { matricule: 'CMP-1', first_name: 'Fatou', last_name: 'Diallo', class_id: classId }
+        })).json.data.id;
+        teacherId = (await api('POST', '/api/teachers', {
+          token: tokens.adminA, body: { matricule: 'ENS-1', first_name: 'Moussa', last_name: 'Traoré' }
+        })).json.data.id;
+      });
+
+      it('accès : 19 profils, catalogue d\u2019actions, dérogation et validation hiérarchique', async () => {
+        const p = await api('GET', '/api/access/profiles', { token: tokens.adminA });
+        assert.equal(p.status, 200);
+        assert.equal(p.json.data.standard.length, 19);
+        const a = await api('GET', '/api/access/actions', { token: tokens.adminA });
+        assert.equal(a.status, 200);
+        assert.equal(a.json.data.effective['payments.validate'], true); // admin : tout
+        // Dérogation : ouvrir la validation des paiements au comptable.
+        assert.equal((await api('PUT', '/api/access/actions', {
+          token: tokens.adminA, body: { role: 'accountant', action: 'payments.validate', allowed: true }
+        })).status, 200);
+        // Un simple utilisateur ne peut pas modifier la matrice.
+        assert.equal((await api('PUT', '/api/access/actions', {
+          token: tokens.userA, body: { role: 'user', action: 'payments.validate', allowed: true }
+        })).status, 403);
+        // Validation hiérarchique : demande puis décision.
+        const req = await api('POST', '/api/access/approvals', {
+          token: tokens.teacherA, body: { action: 'grades.cancel', entity: 'grade', payload: 'Annulation demandée' }
+        });
+        assert.equal(req.status, 201);
+        assert.equal((await api('POST', `/api/access/approvals/${req.json.data.id}/decide`, {
+          token: tokens.adminA, body: { decision: 'approuve' }
+        })).status, 200);
+      });
+
+      it('paiement en ligne : intention, webhook signé, confirmation unique', async () => {
+        process.env.PAYMENTS_SIMULATE = 'true';
+        const prov = await api('GET', '/api/online-payments/providers', { token: tokens.adminA });
+        assert.equal(prov.status, 200);
+        assert.equal(prov.json.data.find((x) => x.code === 'orange_money').available, true);
+        const intent = await api('POST', '/api/online-payments/intents', {
+          token: tokens.accountantA, body: { provider: 'orange_money', amount: 25000, payer_phone: '+22370000000', student_id: studentId }
+        });
+        assert.equal(intent.status, 201, intent.text);
+        assert.match(intent.json.data.reference, /^PAY-\d{6}$/);
+        // Confirmation simulée : crée le paiement.
+        const sim = await api('POST', `/api/online-payments/intents/${intent.json.data.id}/simulate`, { token: tokens.adminA });
+        assert.equal(sim.status, 200);
+        assert.equal(sim.json.data.status, 'paye');
+        // Rejouer la confirmation ne crée pas un second paiement.
+        const again = await api('POST', `/api/online-payments/intents/${intent.json.data.id}/simulate`, { token: tokens.adminA });
+        assert.equal(again.json.data.already, true);
+        const pays = await pool.query("SELECT count(*)::int AS n FROM payments WHERE tenant_id = $1 AND method = 'orange_money'", [TA]);
+        assert.equal(pays.rows[0].n, 1);
+        delete process.env.PAYMENTS_SIMULATE;
+      });
+
+      it('paiement en ligne : webhook refuse une signature invalide', async () => {
+        const r = await api('POST', '/api/online-payments/webhook/orange_money', {
+          body: { tenant_id: TA, reference: 'PAY-000001', status: 'success' }
+        });
+        assert.ok([401, 503].includes(r.status), r.text);
+      });
+
+      it('notifications : modèle, mise en file, traitement et reprise', async () => {
+        process.env.NOTIFY_SIMULATE = 'true';
+        assert.equal((await api('POST', '/api/notification-center/templates', {
+          token: tokens.adminA,
+          body: { code: 'rappel_paiement', channel: 'sms', body: 'Bonjour {nom}, il reste {montant} à régler.' }
+        })).status, 201);
+        const q = await api('POST', '/api/notification-center/queue', {
+          token: tokens.adminA,
+          body: { channel: 'sms', recipient: '+22370000000', template_code: 'rappel_paiement', vars: '{"nom":"Fatou","montant":"25000"}' }
+        });
+        assert.equal(q.status, 201, q.text);
+        const proc = await api('POST', '/api/notification-center/queue/process', { token: tokens.adminA });
+        assert.equal(proc.status, 200);
+        assert.equal(proc.json.data.sent, 1);
+        const row = await pool.query('SELECT body, status FROM notification_queue WHERE id = $1', [q.json.data.id]);
+        assert.equal(row.rows[0].status, 'envoye');
+        assert.match(row.rows[0].body, /Fatou/);
+        delete process.env.NOTIFY_SIMULATE;
+      });
+
+      it('messagerie : pièce jointe contrôlée, présence et mises à jour incrémentales', async () => {
+        const c = await api('POST', '/api/messages/conversations', { token: tokens.userA, body: { title: 'Suivi', type: 'group' } });
+        const convId = c.json.data.id;
+        const m = await api('POST', '/api/messages/messages', { token: tokens.userA, body: { conversation_id: convId, content: 'Voici le reçu' } });
+        assert.equal(m.status, 201, m.text);
+        // Un fichier non autorisé est refusé.
+        const form = new FormData();
+        form.append('file', new Blob([Buffer.from('MZ executable')], { type: 'application/x-msdownload' }), 'virus.exe');
+        const bad = await fetch(`${base}/api/messaging/messages/${m.json.data.id}/attachments`, {
+          method: 'POST', headers: { Authorization: `Bearer ${tokens.userA}` }, body: form
+        });
+        assert.equal(bad.status, 415);
+        // Un PDF valide est accepté.
+        const ok = new FormData();
+        ok.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'recu.pdf');
+        const good = await fetch(`${base}/api/messaging/messages/${m.json.data.id}/attachments`, {
+          method: 'POST', headers: { Authorization: `Bearer ${tokens.userA}` }, body: ok
+        });
+        assert.equal(good.status, 201, await good.text());
+        // Présence.
+        assert.equal((await api('POST', '/api/messaging/presence', {
+          token: tokens.userA, body: { state: 'ecrit', conversation_id: convId }
+        })).status, 200);
+        const pres = await api('GET', `/api/messaging/presence?conversation_id=${convId}`, { token: tokens.userA });
+        assert.equal(pres.json.data[0].state, 'ecrit');
+        // Mises à jour depuis un instant passé.
+        const up = await api('GET', `/api/messaging/updates?conversation_id=${convId}&since=2020-01-01T00:00:00Z`, { token: tokens.userA });
+        assert.equal(up.status, 200);
+        assert.ok(up.json.data.length >= 1);
+      });
+
+      it('RH : cycle de paie, congés, recrutement', async () => {
+        await pool.query("INSERT INTO staff (tenant_id, first_name, last_name, status) VALUES ($1, 'Awa', 'Kone', 'actif')", [TA]);
+        const run = await api('POST', '/api/hr-extras/payroll', { token: tokens.adminA, body: { period: '2026-11', default_gross: 150000 } });
+        assert.equal(run.status, 201, run.text);
+        assert.equal(run.json.data.lines >= 1, true);
+        assert.equal((await api('POST', `/api/hr-extras/payroll/${run.json.data.id}/validate`, { token: tokens.adminA })).status, 200);
+        // Un second cycle sur la même période est refusé.
+        assert.equal((await api('POST', '/api/hr-extras/payroll', { token: tokens.adminA, body: { period: '2026-11' } })).status, 409);
+        const leave = await api('POST', '/api/hr-extras/leaves', {
+          token: tokens.teacherA, body: { kind: 'conge', start_date: '2026-12-10', end_date: '2026-12-12' }
+        });
+        assert.equal(leave.status, 201);
+        assert.equal(leave.json.data.days, 3);
+        assert.equal((await api('POST', `/api/hr-extras/leaves/${leave.json.data.id}/decide`, {
+          token: tokens.adminA, body: { decision: 'approuve' }
+        })).status, 200);
+        const opening = await api('POST', '/api/hr-extras/openings', { token: tokens.adminA, body: { title: 'Professeur de maths' } });
+        assert.equal(opening.status, 201);
+        assert.equal((await api('POST', `/api/hr-extras/openings/${opening.json.data.id}/applications`, {
+          token: tokens.adminA, body: { candidate_name: 'Ibrahim Sow' }
+        })).status, 201);
+      });
+
+      it('stocks : commande, réception, mouvement, inventaire, équipement', async () => {
+        const item = await api('POST', '/api/stocks', { token: tokens.adminA, body: { name: 'Craies', quantity: 10, unit: 'boîte' } });
+        assert.equal(item.status, 201, item.text);
+        const itemId = item.json.data.id;
+        const order = await api('POST', '/api/stocks-extras/orders', {
+          token: tokens.adminA, body: { supplier: 'Fournisseur A', items: [{ label: 'Craies', quantity: 5, unit_price: 1000, stock_item_id: itemId }] }
+        });
+        assert.equal(order.status, 201, order.text);
+        assert.match(order.json.data.reference, /^CMD-\d{6}$/);
+        const rec = await api('POST', `/api/stocks-extras/orders/${order.json.data.id}/receive`, { token: tokens.adminA });
+        assert.equal(rec.status, 200);
+        assert.equal(rec.json.data.applied, 1);
+        const after = await pool.query('SELECT quantity FROM stock_items WHERE id = $1', [itemId]);
+        assert.equal(after.rows[0].quantity, 15);
+        // Sortie supérieure au stock : refusée.
+        assert.equal((await api('POST', '/api/stocks-extras/movements', {
+          token: tokens.adminA, body: { stock_item_id: itemId, kind: 'sortie', quantity: 999 }
+        })).status, 409);
+        // Inventaire : écart enregistré.
+        const inv = await api('POST', '/api/stocks-extras/inventory', {
+          token: tokens.adminA, body: { counts: [{ stock_item_id: itemId, counted: 12 }] }
+        });
+        assert.equal(inv.json.data.adjusted, 1);
+        assert.equal((await api('POST', '/api/stocks-extras/equipment', {
+          token: tokens.adminA, body: { code: 'EQ-1', label: 'Vidéoprojecteur' }
+        })).status, 201);
+      });
+
+      it('transport : véhicule, événement, alerte d\u2019échéance', async () => {
+        const v = await api('POST', '/api/fleet/vehicles', {
+          token: tokens.adminA, body: { plate: 'AB-123-CD', model: 'Minibus', capacity: 20, insurance_expiry: '2026-12-15' }
+        });
+        assert.equal(v.status, 201, v.text);
+        assert.equal((await api('POST', `/api/fleet/vehicles/${v.json.data.id}/events`, {
+          token: tokens.adminA, body: { kind: 'carburant', litres: 40, amount: 30000, odometer_km: 12000 }
+        })).status, 201);
+        const alerts = await api('GET', '/api/fleet/alerts', { token: tokens.adminA });
+        assert.equal(alerts.status, 200);
+        assert.ok(alerts.json.data.some((x) => x.plate === 'AB-123-CD'));
+      });
+
+      it('délibérations : conseil, préparation, décision, clôture, admissibilité', async () => {
+        await api('POST', '/api/grades', { token: tokens.teacherA, body: { student_id: studentId, subject: 'Maths', score: 14, coefficient: 2 } });
+        const council = await api('POST', '/api/deliberations/councils', { token: tokens.adminA, body: { class_id: classId } });
+        assert.equal(council.status, 201, council.text);
+        const prep = await api('POST', `/api/deliberations/councils/${council.json.data.id}/prepare`, { token: tokens.adminA });
+        assert.equal(prep.json.data.prepared, 1);
+        const dec = await api('POST', `/api/deliberations/councils/${council.json.data.id}/decisions`, {
+          token: tokens.adminA, body: { student_id: studentId, decision: 'admis' }
+        });
+        assert.equal(dec.status, 200);
+        assert.equal((await api('POST', `/api/deliberations/councils/${council.json.data.id}/minutes`, {
+          token: tokens.adminA, body: { title: 'Conseil du 1er trimestre', body: 'Décisions prises.', attendees: ['Directeur'] }
+        })).status, 201);
+        assert.equal((await api('POST', `/api/deliberations/councils/${council.json.data.id}/close`, { token: tokens.adminA })).status, 200);
+        // Clos : plus de décision possible.
+        assert.equal((await api('POST', `/api/deliberations/councils/${council.json.data.id}/decisions`, {
+          token: tokens.adminA, body: { student_id: studentId, decision: 'redouble' }
+        })).status, 409);
+        const adm = await api('GET', '/api/deliberations/admissibility?threshold=10', { token: tokens.adminA });
+        assert.ok(adm.json.data.some((x) => x.id === studentId));
+      });
+
+      it('emploi du temps : disponibilités, génération sans conflit, publication', async () => {
+        assert.equal((await api('POST', '/api/timetable-planner/availability', {
+          token: tokens.adminA, body: { teacher_id: teacherId, day_of_week: 1, start_time: '08:00', end_time: '12:00' }
+        })).status, 201);
+        const gen = await api('POST', '/api/timetable-planner/generate', {
+          token: tokens.adminA,
+          body: { class_id: classId, slots: [
+            { teacher_id: teacherId, day_of_week: 1, start_time: '08:00', end_time: '09:00', room: 'S1', subject: 'Maths' },
+            { teacher_id: teacherId, day_of_week: 1, start_time: '08:30', end_time: '09:30', room: 'S2', subject: 'Français' }
+          ] }
+        });
+        assert.equal(gen.status, 200, gen.text);
+        assert.equal(gen.json.data.placed.length, 1);
+        assert.equal(gen.json.data.rejected.length, 1); // conflit d'enseignant
+        assert.equal((await api('POST', '/api/timetable-planner/publish', {
+          token: tokens.adminA, body: { class_id: classId }
+        })).status, 201);
+      });
+
+      it('multi-établissements : groupe, consolidation, transfert', async () => {
+        const g = await api('POST', '/api/groups', { token: tokens.adminA, body: { name: 'Groupe Sud', code: 'SUD' } });
+        assert.equal(g.status, 201, g.text);
+        assert.equal((await api('POST', `/api/groups/${g.json.data.id}/members`, {
+          token: tokens.adminA, body: { tenant_id: TB }
+        })).status, 201);
+        const ov = await api('GET', `/api/groups/${g.json.data.id}/overview`, { token: tokens.adminA });
+        assert.equal(ov.status, 200);
+        assert.equal(ov.json.data.schools.length, 2);
+        assert.ok(ov.json.data.totals.students >= 1);
+        // Un établissement hors du groupe ne voit pas le groupe.
+        const other = await api('POST', '/api/groups', { token: tokens.adminB, body: { name: 'Groupe Est', code: 'EST' } });
+        assert.equal((await api('GET', `/api/groups/${other.json.data.id}/overview`, { token: tokens.adminA })).status, 404);
+        const tr = await api('POST', '/api/groups/transfers', {
+          token: tokens.adminA, body: { student_id: studentId, target_tenant_id: TB }
+        });
+        assert.equal(tr.status, 201, tr.text);
+      });
+
+      it('LMS : cours, leçon, inscription, progression', async () => {
+        const c = await api('POST', '/api/lms/courses', { token: tokens.teacherA, body: { title: 'Algèbre', class_id: classId } });
+        assert.equal(c.status, 201, c.text);
+        // Publication refusée sans leçon.
+        assert.equal((await api('POST', `/api/lms/courses/${c.json.data.id}/publish`, { token: tokens.teacherA })).status, 409);
+        const l = await api('POST', `/api/lms/courses/${c.json.data.id}/lessons`, {
+          token: tokens.teacherA, body: { title: 'Les équations', content: 'Cours' }
+        });
+        assert.equal(l.status, 201);
+        assert.equal((await api('POST', `/api/lms/courses/${c.json.data.id}/publish`, { token: tokens.teacherA })).status, 200);
+        const en = await api('POST', `/api/lms/courses/${c.json.data.id}/enroll`, { token: tokens.teacherA, body: { all_class: true } });
+        assert.equal(en.json.data.enrolled, 1);
+        assert.equal((await api('POST', `/api/lms/lessons/${l.json.data.id}/complete`, {
+          token: tokens.teacherA, body: { student_id: studentId }
+        })).status, 200);
+        const pr = await api('GET', `/api/lms/courses/${c.json.data.id}/progress`, { token: tokens.teacherA });
+        assert.equal(pr.json.data[0].completed_lessons, 1);
+      });
+
+      it('portefeuille : crédit, débit, refus si solde insuffisant', async () => {
+        assert.equal((await api('POST', `/api/wallets/${studentId}/credit`, {
+          token: tokens.accountantA, body: { amount: 5000, label: 'Dépôt' }
+        })).status, 201);
+        assert.equal((await api('POST', `/api/wallets/${studentId}/debit`, {
+          token: tokens.accountantA, body: { amount: 1500, label: 'Cantine' }
+        })).status, 201);
+        assert.equal((await api('POST', `/api/wallets/${studentId}/debit`, {
+          token: tokens.accountantA, body: { amount: 99999 }
+        })).status, 409);
+        const w = await api('GET', `/api/wallets/${studentId}`, { token: tokens.accountantA });
+        assert.equal(w.json.data.balance, 3500);
+      });
+
+      it('cartes : émission, vérification publique, révocation', async () => {
+        const card = await api('POST', '/api/cards', { token: tokens.adminA, body: { student_id: studentId, school_year: '2026-2027' } });
+        assert.equal(card.status, 201, card.text);
+        const pub = await api('GET', `/api/verify/card/${card.json.data.qr_token}`);
+        assert.equal(pub.status, 200);
+        assert.equal(pub.json.data.valid, true);
+        assert.equal(pub.json.data.student, 'Fatou Diallo');
+        assert.equal((await api('POST', `/api/cards/${card.json.data.id}/revoke`, { token: tokens.adminA })).status, 200);
+        const after = await api('GET', `/api/verify/card/${card.json.data.qr_token}`);
+        assert.equal(after.json.data.valid, false);
+        // Jeton inconnu.
+        assert.equal((await api('GET', '/api/verify/card/jeton-qui-nexiste-pas-du-tout')).status, 404);
+      });
+
+      it('documents : jeton d\u2019authenticité vérifiable', async () => {
+        const d = await api('POST', '/api/cards/documents', {
+          token: tokens.adminA, body: { document_type: 'recu', document_ref: 'REC-2026-001' }
+        });
+        assert.equal(d.status, 201, d.text);
+        const v = await api('GET', `/api/verify/document/${d.json.data.token}`);
+        assert.equal(v.json.data.valid, true);
+        assert.equal(v.json.data.document_ref, 'REC-2026-001');
+      });
+
+      it('import en masse : lignes valides et rejetées, puis passage de classe', async () => {
+        const imp = await api('POST', '/api/bulk/students/import', {
+          token: tokens.adminA,
+          body: { students: [
+            { matricule: 'IMP-1', first_name: 'Aïcha', last_name: 'Barry', class: 'CM2-A' },
+            { matricule: 'IMP-2', first_name: 'Seydou', last_name: 'Keita', class: 'Classe inexistante' },
+            { first_name: 'Sans', last_name: 'Matricule' }
+          ] }
+        });
+        assert.equal(imp.status, 201, imp.text);
+        assert.equal(imp.json.data.created, 1);
+        assert.equal(imp.json.data.failed, 2);
+        const target = await api('POST', '/api/classes', { token: tokens.adminA, body: { name: '6e-A', level: 'Collège' } });
+        const prog = await api('POST', '/api/bulk/progression', {
+          token: tokens.adminA, body: { from_class_id: classId, to_class_id: target.json.data.id, kind: 'passage', school_year: '2026-2027' }
+        });
+        assert.equal(prog.status, 201, prog.text);
+        assert.ok(prog.json.data.students_count >= 1);
+      });
+
+      it('vitrine publique et préinscription', async () => {
+        assert.equal((await api('PUT', '/api/public-site', {
+          token: tokens.adminA, body: { slug: 'ecole-a', headline: 'Bienvenue', published: true }
+        })).status, 200);
+        const site = await api('GET', '/api/public/site/ecole-a');
+        assert.equal(site.status, 200);
+        assert.equal(site.json.data.headline, 'Bienvenue');
+        const pre = await api('POST', '/api/public/site/ecole-a/pre-register', {
+          body: { child_first_name: 'Mariam', child_last_name: 'Coulibaly', guardian_name: 'Oumar', guardian_phone: '+22370000001' }
+        });
+        assert.equal(pre.status, 201, pre.text);
+        assert.match(pre.json.data.reference, /^PRE-/);
+        // Vitrine non publiée : invisible.
+        assert.equal((await api('GET', '/api/public/site/inexistante')).status, 404);
+      });
+
+      it('assistant de configuration : 18 étapes et avancement', async () => {
+        const s = await api('GET', '/api/setup', { token: tokens.adminA });
+        assert.equal(s.status, 200);
+        assert.equal(s.json.data.total, 18);
+        assert.equal(s.json.data.steps.length, 18);
+        assert.ok(s.json.data.percent > 0); // des données existent déjà
+        assert.equal((await api('POST', '/api/setup/step', { token: tokens.adminA, body: { step: 1 } })).status, 200);
+      });
+
+      it('intelligence : alertes, comparaison, performance, finance, assistant', async () => {
+        const scan = await api('POST', '/api/intelligence/alerts/scan', { token: tokens.adminA });
+        assert.equal(scan.status, 200, scan.text);
+        const alerts = await api('GET', '/api/intelligence/alerts', { token: tokens.adminA });
+        assert.equal(alerts.status, 200);
+        assert.equal((await api('GET', '/api/intelligence/comparative', { token: tokens.adminA })).status, 200);
+        const t = await api('GET', '/api/intelligence/teachers', { token: tokens.adminA });
+        assert.ok(t.json.data.some((x) => x.id === teacherId));
+        assert.equal((await api('GET', '/api/intelligence/finance', { token: tokens.adminA })).status, 200);
+        assert.equal((await api('GET', '/api/intelligence/hr', { token: tokens.adminA })).status, 200);
+        const ai = await api('POST', '/api/intelligence/assistant', {
+          token: tokens.adminA, body: { question: 'Combien d\u2019élèves avons-nous ?' }
+        });
+        assert.equal(ai.status, 200, ai.text);
+        assert.equal(ai.json.data.mode, 'local');
+        assert.match(ai.json.data.answer, /élèves/);
+      });
+
+      it('sécurité : MFA (TOTP), sessions, sauvegarde et intégrité', async () => {
+        const { totp } = require('../../backend/src/modules/securityCenter');
+        const setup = await api('POST', '/api/security/mfa/setup', { token: tokens.adminA });
+        assert.equal(setup.status, 200);
+        const code = totp(setup.json.data.secret);
+        const en = await api('POST', '/api/security/mfa/enable', { token: tokens.adminA, body: { code } });
+        assert.equal(en.status, 200, en.text);
+        assert.equal(en.json.data.recovery_codes.length, 8);
+        // Mauvais code : refusé.
+        assert.equal((await api('POST', '/api/security/mfa/enable', { token: tokens.adminA, body: { code: '000000' } })).status, 401);
+        const bk = await api('POST', '/api/security/backups', { token: tokens.adminA });
+        assert.equal(bk.status, 201, bk.text);
+        const ver = await api('GET', `/api/security/backups/${bk.json.data.id}/verify`, { token: tokens.adminA });
+        assert.equal(ver.json.data.intact, true);
+        // Un non-admin ne peut pas lancer de sauvegarde.
+        assert.equal((await api('POST', '/api/security/backups', { token: tokens.teacherA })).status, 403);
+      });
+
+      it('préférences : thème sombre et langue anglaise', async () => {
+        const p = await api('PUT', '/api/preferences', { token: tokens.userA, body: { theme: 'sombre', language: 'en' } });
+        assert.equal(p.status, 200);
+        assert.equal(p.json.data.theme, 'sombre');
+        const i18n = await api('GET', '/api/preferences/i18n?lang=en', { token: tokens.userA });
+        assert.equal(i18n.json.data.strings.students, 'Students');
+        // Valeur invalide refusée.
+        assert.equal((await api('PUT', '/api/preferences', { token: tokens.userA, body: { theme: 'fluo' } })).status, 400);
+      });
+
+      it('quota « contacts » : refus au-delà de la limite', async () => {
+        await pool.query('UPDATE tenants SET max_contacts = 0 WHERE id = $1', [TA]);
+        const r = await api('POST', '/api/parents', {
+          token: tokens.adminA, body: { first_name: 'Papa', last_name: 'Test', phone: '+22370000009' }
+        });
+        assert.equal(r.status, 403, r.text);
+        assert.equal(r.json.code, 'quota_exceeded');
+        await pool.query('UPDATE tenants SET max_contacts = NULL WHERE id = $1', [TA]);
+      });
+    });
   });
 }

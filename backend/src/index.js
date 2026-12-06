@@ -28,6 +28,12 @@ function buildApi() {
   // Public : identité de la plateforme (nom, slogan, logo) pour la page de connexion.
   api.use('/identity', require('./modules/identity').publicRouter);
 
+  // Public : vitrine d'un établissement et préinscription en ligne (aucune donnée d'élève).
+  api.use('/public', require('./modules/publicSite').publicRouter);
+
+  // Public : vérification d'authenticité d'une carte ou d'un document par son jeton QR.
+  api.use('/verify', require('./modules/cards').publicVerify);
+
   api.use(authenticate);
   api.use('/auth', require('./modules/auth')); // /login public ; /me protégé dans le module
 
@@ -59,6 +65,7 @@ function buildApi() {
   });
   scoped.post('/students', enforceQuota('students'));
   scoped.post('/users', enforceQuota('users'));
+  scoped.post('/parents', enforceQuota('contacts'));
   scoped.use('/broadcasts', gateRead('notifications'), require('./modules/broadcasts'));
   scoped.use('/portal', require('./modules/portal'));
   scoped.use('/parents', require('./modules/parents'));
@@ -89,6 +96,48 @@ function buildApi() {
   scoped.use('/tickets', gateRead('tickets'), require('./modules/tickets'));
   // Aide & Support : version + coordonnées de support (aucune donnée métier). Ouvert à tous les rôles connectés.
   scoped.use('/help', require('./modules/help'));
+
+  // ---------------------------------------------------------------------------------------------
+  // Compléments (migration 040) : fonctionnalités partielles ou non faites du suivi.
+  // ---------------------------------------------------------------------------------------------
+  // Accès et profils : 19 profils, droits par action, périmètres, validation hiérarchique.
+  scoped.use('/access', require('./modules/access'));
+  // Paiement en ligne Orange Money / Moov Money (adaptateur configurable, webhook signé).
+  scoped.use('/online-payments', gateRead('payments'), require('./modules/onlinePayments'));
+  // Notifications : modèles, file de reprise, fournisseurs, abonnements push.
+  scoped.use('/notification-center', gateRead('notifications'), require('./modules/notificationCenter'));
+  // Messagerie : pièces jointes, notes vocales, présence, modération, mises à jour incrémentales.
+  scoped.use('/messaging', gateRead('messages'), require('./modules/messaging'));
+  // RH : paie, congés, recrutement.
+  scoped.use('/hr-extras', gateRead('hr'), require('./modules/hrExtras'));
+  // Stocks : achats, mouvements, inventaire, équipement durable.
+  scoped.use('/stocks-extras', gateRead('stocks'), require('./modules/stocksExtras'));
+  // Transport : flotte détaillée (carburant, assurance, maintenance, contrôle technique).
+  scoped.use('/fleet', gateRead('transport'), require('./modules/fleet'));
+  // Délibérations : conseil de classe, rattrapages, comptes rendus, actions, admissibilité.
+  scoped.use('/deliberations', gateRead('grades'), require('./modules/deliberations'));
+  // Emploi du temps intelligent : disponibilités, volumes horaires, génération, publication.
+  scoped.use('/timetable-planner', gateRead('timetable'), require('./modules/timetablePlanner'));
+  // Multi-établissements : groupes, consolidation, personnel partagé, transferts, stocks mutualisés.
+  scoped.use('/groups', require('./modules/schoolGroups'));
+  // LMS : cours en ligne, leçons, inscriptions, progression.
+  scoped.use('/lms', gateRead('grades'), require('./modules/lms'));
+  // Portefeuille scolaire : solde, crédits, débits, remboursements.
+  scoped.use('/wallets', gateRead('payments'), require('./modules/wallets'));
+  // Cartes d'élève et QR d'authenticité de documents.
+  scoped.use('/cards', gateRead('students'), require('./modules/cards'));
+  // Import en masse, passage / redoublement, historique des lots.
+  scoped.use('/bulk', gateRead('students'), require('./modules/bulk'));
+  // Vitrine publique (paramétrage interne) et préinscriptions.
+  scoped.use('/public-site', require('./modules/publicSite'));
+  // Assistant de configuration guidé (18 étapes).
+  scoped.use('/setup', require('./modules/setupWizard'));
+  // Intelligence : alertes, analyse comparative, performance enseignants, finance, RH, assistant IA.
+  scoped.use('/intelligence', require('./modules/intelligence'));
+  // Sécurité : MFA, sessions révocables, sauvegardes et contrôle d'intégrité.
+  scoped.use('/security', require('./modules/securityCenter'));
+  // Préférences : thème et langue.
+  scoped.use('/preferences', require('./modules/preferences'));
   const accounts = require('./modules/settings');
   scoped.use('/settings/banner/images', require('./modules/bannerImages'));
   scoped.use('/settings', accounts.settings);

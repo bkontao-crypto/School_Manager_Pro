@@ -856,6 +856,11 @@ async function openModule(key, opts = {}) {
   if (key === 'attendance-roll') return openAttendanceRoll();
   if (key === 'sync-status') return openSyncStatus();
   if (key === 'consents') return openConsents();
+  // Écrans des compléments (migration 040), définis dans modules-extra.js.
+  if (window.EXTRA_SCREENS && window.EXTRA_SCREENS[key]) {
+    moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+    return window.EXTRA_SCREENS[key]().catch((e) => { moduleView.innerHTML = `<p class="p-6 text-red-600">${escapeHtml(e.message || 'Erreur de chargement')}</p>`; });
+  }
   if (!cfg) { moduleView.innerHTML = '<p class="p-6 text-slate-500">Section inconnue.</p>'; return; }
   const EXPORTABLE = { students: 'eleves.csv', grades: 'notes.csv', payments: 'paiements.csv' };
   if (listState.key !== key) { listState.key = key; listState.offset = 0; listState.q = ''; }
@@ -2668,6 +2673,12 @@ async function boot() {
   try {
     session.user = (await get('/api/auth/me')).data;
     $('login-overlay').classList.add('hidden');
+    // Préférence d'affichage (thème) appliquée dès l'ouverture de session.
+    get('/api/preferences').then((r) => {
+      const theme = (r.data && r.data.theme) || 'clair';
+      const dark = theme === 'sombre' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', dark);
+    }).catch(() => { /* préférences indisponibles */ });
     await startApp();
   } catch (e) { if (e.status !== 401) showLogin(e.message); }
 }
