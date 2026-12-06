@@ -6,7 +6,7 @@
 
 const config = require('../config');
 const jwt = require('../utils/jwt');
-const { accessProblem } = require('../utils/license');
+const { accessProblem, isReadOnly } = require('../utils/license');
 const db = require('../utils/db');
 
 // Lit le jeton "Authorization: Bearer ..." ; renseigne req.user et req.tenantId s'il est valide. Ne bloque jamais.
@@ -50,15 +50,30 @@ async function requireActiveAccount(req, res, next) {
     req.user.role = u.role;
     if (u.role === 'superadmin') { req.tenantId = null; req.user.tenantId = null; }
     else {
-      // Établissement suspendu ou licence expirée : accès coupé immédiatement, données conservées.
+      // Établissement suspendu ou résilié : accès coupé immédiatement, données conservées.
       const problem = accessProblem(u);
       if (problem) return res.status(403).json({ error: problem.message, code: problem.code });
+      // Licence expirée : accès limité à la consultation (voir enforceReadOnlyLicense).
+      req.licenseReadOnly = isReadOnly(u);
       req.user.tenantId = u.tenant_id; req.tenantId = u.tenant_id;
     }
     return next();
   } catch (err) {
     return next(err);
   }
+}
+
+// Licence expirée : consultation seule. Toute écriture est refusée ; les routes d'authentification
+// (changement de son mot de passe, mot de passe oublié) ne passent pas par ce contrôle.
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+function enforceReadOnlyLicense(req, res, next) {
+  if (req.licenseReadOnly && !READ_METHODS.has(req.method)) {
+    return res.status(403).json({
+      error: 'Licence expirée : votre établissement est en consultation seule. Contactez l’éditeur du logiciel pour renouveler la licence.',
+      code: 'license_read_only'
+    });
+  }
+  return next();
 }
 
 function requireSuperAdmin(req, res, next) {
@@ -84,4 +99,4 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { authenticate, requireAuth, requireActiveAccount, requireSuperAdmin, requireTenant, requireRole };
+module.exports = { authenticate, requireAuth, requireActiveAccount, enforceReadOnlyLicense, requireSuperAdmin, requireTenant, requireRole };
