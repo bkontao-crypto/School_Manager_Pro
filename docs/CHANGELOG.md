@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.23.0] - 2026-12-06 — Aide & Support et affiche d'accueil sur téléphone
+- **Écran « Aide & Support »** (entrée de menu qui affichait « À venir ») : coordonnées du support renseignées par l'exploitant (`SUPPORT_EMAIL`, `SUPPORT_PHONE`, `SUPPORT_HOURS`), informations de diagnostic (version, établissement, rôle, compte) et bouton « Copier ces informations ». `GET /api/help` (nouveau module `backend/src/modules/help.js`) : accessible à tous les rôles connectés, y compris le parent (le cloisonnement du portail autorise désormais `/help`), refusé sans jeton (401). Aucune donnée métier n'est exposée. Sans configuration, l'écran l'indique explicitement au lieu d'afficher un contact inventé.
+- **Affiche d'accueil sur téléphone** : sous 768 px, l'image passe au-dessus et le texte en dessous (plus de texte superposé à l'illustration, point resté ouvert dans `AUDIT_SUIVI`). Vérifié à 390 px : aucun débordement horizontal, image de 144 px, texte sous l'image.
+- Tests : 32 unitaires, **125** d'intégration (3 nouveaux pour `/api/help` : contact par défaut, contact configuré, accès par rôle dont parent). Recette navigateur `tests/browser/recette-aide.js` : 13/13.
+- Aucune migration, aucun changement de schéma.
+
 ## [2.22.0] - 2026-11-15 — Affichage sur téléphone
 - Revue des écrans à 390 px de large (connexion, tableau de bord, élèves, paiements, communication, emploi du temps, paramètres, rapports, fiche élève, bulletin) : plus aucun débordement horizontal.
 - **Menu latéral** : sur écran étroit (< 1024 px) il devient un panneau par-dessus le contenu, fermé au départ, avec fond cliquable et fermeture par la touche Échap ou au choix d'une rubrique ; sur grand écran, comportement inchangé.

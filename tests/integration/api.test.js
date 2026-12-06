@@ -2233,6 +2233,42 @@ if (!TEST_URL) {
       });
     });
 
+    describe('Aide & Support', () => {
+      it('renvoie la version et un contact non configuré par défaut, sans donnée métier', async () => {
+        const r = await api('GET', '/api/help', { token: tokens.adminA });
+        assert.equal(r.status, 200);
+        assert.equal(typeof r.json.data.version, 'string');
+        assert.equal(r.json.data.support.configured, false);
+        assert.equal(r.json.data.support.email, null);
+        assert.equal(r.data, undefined);
+      });
+
+      it('expose le contact configuré par l’exploitant (SUPPORT_EMAIL / SUPPORT_PHONE)', async () => {
+        process.env.SUPPORT_EMAIL = 'support@ecole.test';
+        process.env.SUPPORT_PHONE = '+223 70 00 00 00';
+        try {
+          const r = await api('GET', '/api/help', { token: tokens.teacherA });
+          assert.equal(r.status, 200);
+          assert.equal(r.json.data.support.configured, true);
+          assert.equal(r.json.data.support.email, 'support@ecole.test');
+          assert.equal(r.json.data.support.phone, '+223 70 00 00 00');
+        } finally { delete process.env.SUPPORT_EMAIL; delete process.env.SUPPORT_PHONE; }
+      });
+
+      it('accessible à tous les rôles connectés (dont parent), refusé sans jeton', async () => {
+        assert.equal((await api('GET', '/api/help')).status, 401);
+        assert.equal((await api('GET', '/api/help', { token: tokens.accountantA })).status, 200);
+        // un compte parent atteint l'aide (et seulement le portail + l'aide)
+        const st = await api('POST', '/api/students', { token: tokens.adminA, body: { matricule: `HLP-${Date.now()}`, first_name: 'Aide', last_name: 'Parent' } });
+        const par = await api('POST', `/api/students/${st.json.data.id}/parents`, { token: tokens.adminA, body: { first_name: 'Aide', last_name: 'Parent', email: `aide.parent.${Date.now()}@parents.test` } });
+        const acc = await api('POST', `/api/parents/${par.json.data.parent_id}/account`, { token: tokens.adminA, body: { password: 'Parent-Secret-2026' } });
+        assert.equal(acc.status, 201);
+        const tk = await login(acc.json.data.email, 'ECOLEA', 'Parent-Secret-2026');
+        assert.equal((await api('GET', '/api/help', { token: tk })).status, 200);
+        assert.equal((await api('GET', '/api/students', { token: tk })).status, 403);
+      });
+    });
+
     describe('Notifications aux parents (SMS, WhatsApp, e-mail)', () => {
       const { startFakeTwilio } = require('../helpers/fakeTwilio');
       const { startFakeSmtp } = require('../helpers/fakeSmtp');

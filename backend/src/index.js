@@ -51,7 +51,7 @@ function buildApi() {
   // Cloisonnement du portail parent : un compte « parent » n'atteint que /portal et la lecture des paramètres d'affichage.
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {
-      const ok = req.path.startsWith('/portal') || (req.method === 'GET' && req.path.startsWith('/settings'));
+      const ok = req.path.startsWith('/portal') || req.path.startsWith('/help') || (req.method === 'GET' && req.path.startsWith('/settings'));
       if (!ok) return res.status(403).json({ error: 'Accès réservé au portail parent.', code: 'parent_portal_only' });
     }
     next();
@@ -80,6 +80,8 @@ function buildApi() {
   scoped.use('/periods', gateRead('periods'), require('./modules/periods'));
   scoped.use('/timetable', gateRead('timetable'), require('./modules/timetable'));
   scoped.use('/reports', gateRead('reports'), require('./modules/reports'));
+  // Aide & Support : version + coordonnées de support (aucune donnée métier). Ouvert à tous les rôles connectés.
+  scoped.use('/help', require('./modules/help'));
   const accounts = require('./modules/settings');
   scoped.use('/settings/banner/images', require('./modules/bannerImages'));
   scoped.use('/settings', accounts.settings);

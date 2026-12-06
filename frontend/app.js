@@ -846,6 +846,7 @@ async function openModule(key, opts = {}) {
   if (key === 'reports') return openReports();
   if (key === 'settings') return openSettings();
   if (key === 'invoices') return openInvoices(opts);
+  if (key === 'help') return openHelp();
   if (!cfg) { moduleView.innerHTML = '<p class="p-6 text-slate-500">Section inconnue.</p>'; return; }
   const EXPORTABLE = { students: 'eleves.csv', grades: 'notes.csv', payments: 'paiements.csv' };
   if (listState.key !== key) { listState.key = key; listState.offset = 0; listState.q = ''; }
@@ -1103,6 +1104,60 @@ async function openTimetable(opts = {}) {
 function reportTable(title, headers, items, render, empty = 'Aucune donnée.') {
   return `<section class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-3">${title}</h3><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">${headers.map((h) => `<th class="py-3 px-3 first:pl-4">${h}</th>`).join('')}</tr></thead><tbody>${items.length ? items.map(render).join('') : `<tr><td colspan="${headers.length}" class="py-4 text-center text-slate-400">${empty}</td></tr>`}</tbody></table></section>`;
 }
+// ---------------------------------------------------------------- Aide & Support
+// Écran d'aide : coordonnées du support (renseignées par l'exploitant) et informations de diagnostic.
+// Aucune donnée métier n'est affichée ; sans contact configuré, l'écran le dit clairement.
+async function openHelp() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  let info = null;
+  try { info = (await get('/api/help')).data; } catch (e) { info = null; }
+  const s = (info && info.support) || { configured: false };
+  const version = (info && info.version) || '—';
+  const role = (session.user && (ROLE_LABELS[session.user.role] || session.user.role)) || '—';
+  const school = (session.user && session.user.tenant_name) || '—';
+  const contactRow = (icon, label, value, href) => value
+    ? `<div class="flex items-start gap-3 border-b border-slate-100 py-2.5 last:border-0"><i class="fa-solid ${icon} w-5 text-center text-blue-600 mt-0.5"></i><div><p class="text-xs text-slate-500">${escapeHtml(label)}</p><a href="${escapeHtml(href)}" class="text-sm font-semibold text-blue-700 hover:underline break-all">${escapeHtml(value)}</a></div></div>`
+    : '';
+  const contact = s.configured
+    ? `${contactRow('fa-envelope', 'E-mail du support', s.email, `mailto:${s.email || ''}`)}${contactRow('fa-phone', 'Téléphone', s.phone, `tel:${(s.phone || '').replace(/\s+/g, '')}`)}${s.hours ? `<p class="mt-3 text-xs text-slate-500"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(s.hours)}</p>` : ''}`
+    : `<div class="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3"><strong>Contact du support non configuré.</strong> L'exploitant de la plateforme doit renseigner <code class="text-xs">SUPPORT_EMAIL</code> et/ou <code class="text-xs">SUPPORT_PHONE</code> dans le fichier <code class="text-xs">.env</code> pour afficher ici ses coordonnées.</div>`;
+  moduleView.innerHTML = `<div><p class="text-sm text-slate-500">Assistance</p><h2 class="text-2xl font-bold text-slate-900">Aide &amp; Support</h2></div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <section class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-1">Contacter le support</h3>
+        <p class="text-sm text-slate-500 mb-3">Pour un problème d'accès, une question sur un module ou un signalement.</p>
+        ${contact}
+      </section>
+      <section class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-3">Informations de diagnostic</h3>
+        <p class="text-xs text-slate-500 mb-3">À communiquer au support pour accélérer le traitement.</p>
+        <dl class="text-sm space-y-2">
+          <div class="flex justify-between border-b border-slate-100 pb-2"><dt class="text-slate-500">Version de l'application</dt><dd class="font-semibold text-slate-800">${escapeHtml(version)}</dd></div>
+          <div class="flex justify-between border-b border-slate-100 pb-2"><dt class="text-slate-500">Établissement</dt><dd class="font-semibold text-slate-800">${escapeHtml(school)}</dd></div>
+          <div class="flex justify-between border-b border-slate-100 pb-2"><dt class="text-slate-500">Votre rôle</dt><dd class="font-semibold text-slate-800">${escapeHtml(role)}</dd></div>
+          <div class="flex justify-between"><dt class="text-slate-500">Compte</dt><dd class="font-semibold text-slate-800 break-all">${escapeHtml((session.user && session.user.email) || '—')}</dd></div>
+        </dl>
+        <button id="help-copy" class="mt-4 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50"><i class="fa-regular fa-copy mr-2"></i>Copier ces informations</button>
+      </section>
+    </div>
+    <section class="bg-white rounded-2xl border border-slate-200 p-5">
+      <h3 class="font-bold mb-3">Ressources</h3>
+      <ul class="text-sm text-slate-600 space-y-1.5 list-disc pl-5">
+        <li>Guide de déploiement Windows : <code class="text-xs">docs/DEPLOIEMENT_WINDOWS.md</code></li>
+        <li>Sauvegarde et restauration : <code class="text-xs">docs/SAUVEGARDE_RESTAURATION.md</code></li>
+        <li>Journal des versions : <code class="text-xs">docs/CHANGELOG.md</code></li>
+      </ul>
+    </section>`;
+  const btn = $('help-copy');
+  if (btn) btn.addEventListener('click', async () => {
+    const text = `Version : ${version}\nÉtablissement : ${school}\nRôle : ${role}\nCompte : ${(session.user && session.user.email) || '—'}`;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); toast('Informations copiées.'); }
+      else toast('Copie non disponible dans ce navigateur.', 'err');
+    } catch (e) { toast('Copie impossible.', 'err'); }
+  });
+}
+
 async function openReports() {
   moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement des rapports…</p>';
   try {
@@ -1861,9 +1916,9 @@ function applyRoleNav() {
   const isParent = session.user && session.user.role === 'parent';
   document.querySelectorAll('nav [data-module]').forEach((a) => {
     const k = a.dataset.module, platform = k.startsWith('platform-');
-    a.classList.toggle('hidden', isSuper ? !platform : isParent ? k !== 'portal' : (platform || k === 'portal'));
+    a.classList.toggle('hidden', isSuper ? !platform : isParent ? !['portal', 'help'].includes(k) : (platform || k === 'portal'));
   });
-  if (!isSuper && !isParent) document.querySelectorAll('nav [data-module]').forEach((a) => { const k = a.dataset.module; if (['dashboard', 'settings'].includes(k) || k.startsWith('platform-')) return; if (permOf(k === 'broadcasts' ? 'notifications' : k) === 'none') a.classList.add('hidden'); });
+  if (!isSuper && !isParent) document.querySelectorAll('nav [data-module]').forEach((a) => { const k = a.dataset.module; if (['dashboard', 'settings', 'help'].includes(k) || k.startsWith('platform-')) return; if (permOf(k === 'broadcasts' ? 'notifications' : k) === 'none') a.classList.add('hidden'); });
   syncNavGroups();
   $('nav-platform-title').classList.toggle('hidden', !isSuper);
   $('search-box').classList.toggle('hidden', !!isSuper || !!isParent);

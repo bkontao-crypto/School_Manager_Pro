@@ -2,7 +2,7 @@
 // - Coquille de l'application (HTML, CSS, JS, polices, icônes) : mise en cache pour un démarrage hors ligne.
 // - L'API (/api/*) n'est JAMAIS mise en cache : les données des élèves et les jetons ne doivent pas rester sur l'appareil.
 // Changer VERSION à chaque livraison : l'ancien cache est supprimé à l'activation.
-const VERSION = '2.22.0';
+const VERSION = '2.23.0';
 const CACHE = `smp-${VERSION}`;
 const SHELL = [
   '/', '/app.js', '/manifest.json',

@@ -1,5 +1,5 @@
 # Feuille de route de suivi — SCHOOL MANAGER PRO
-**Version :** 2.22.0 — **Date :** 2026-11-15
+**Version :** 2.23.0 — **Date :** 2026-12-06
 Le détail des corrections issues de l'audit est dans `docs/AUDIT_SUIVI.md`.
 
 ## Fait (socle)
@@ -32,14 +32,16 @@ Le détail des corrections issues de l'audit est dans `docs/AUDIT_SUIVI.md`.
 - [~] Paiement en ligne Orange Money / Moov Money : présent dans l'interface mais **désactivé (indisponible)** — intégration réelle à faire
 
 ## Reste à faire
-- [ ] Vérifier l'ensemble sur un vrai PostgreSQL + Express installés (les tests ont été exécutés avec un banc de simulation, voir AUDIT_SUIVI)
-- [ ] `package-lock.json` (nécessite `npm install` avec accès au registre)
+- [x] Vérifier l'ensemble sur un vrai PostgreSQL + Express installés (v2.23.0 : PostgreSQL 15.20 et Express 4.22.3 / `pg` 8.23.1 réels ; 32 unitaires + 125 d'intégration au vert, migrations 001→035 rejouées sur base vierge)
+- [x] `package-lock.json` (v2.23.0 : régénéré par `npm install` avec accès au registre, 88 paquets résolus)
 - [ ] Paiement en ligne réel (contrat marchand Orange Money / Moov Money, API, notification serveur)
 - [x] Permissions fines par module et par rôle, configurables par l'administrateur (v2.13.0)
 - [x] Portail parent limité aux enfants rattachés (v2.14.0)
 - [x] Export PDF serveur des bulletins (v2.15.0)
 - [x] Notifications aux parents par SMS, WhatsApp et e-mail : envoi groupé, alerte d'absence, préférences (v2.16.0)
 - [x] Affichage sur téléphone : menu en panneau, en-tête et barres d'outils adaptés (v2.22.0)
+- [x] Aide & Support : écran réel (contact du support configurable, informations de diagnostic, copie) — plus de mention « À venir » (v2.23.0)
+- [x] Affiche d'accueil sur téléphone : image au-dessus, texte en dessous, plus de superposition (v2.23.0)
 - [x] Exports Excel (CSV) des élèves, notes et paiements (v2.21.0)
 - [x] Reçus de paiement en PDF avec montant en lettres, côté administration et portail parent (v2.20.0)
 - [x] Audit de sécurité final et plafond journalier de SMS / WhatsApp (v2.19.0)
