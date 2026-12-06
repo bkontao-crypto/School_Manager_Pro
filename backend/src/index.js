@@ -79,6 +79,8 @@ function buildApi() {
   scoped.use('/canteen', gateRead('canteen'), require('./modules/canteen'));
   scoped.use('/transport', gateRead('transport'), require('./modules/transport'));
   scoped.use('/periods', gateRead('periods'), require('./modules/periods'));
+  // Conformité (ordonnance Art. 60 et 71) : consentements et journal des consultations de dossiers de mineurs.
+  scoped.use('/consents', gateRead('consents'), require('./modules/consents'));
   scoped.use('/timetable', gateRead('timetable'), require('./modules/timetable'));
   scoped.use('/reports', gateRead('reports'), require('./modules/reports'));
   // Vie scolaire (ordonnance Art. 22, 31, 34) : discipline, calendrier, tickets.

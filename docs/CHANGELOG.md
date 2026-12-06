@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.26.0] - 2026-12-06 — Sécurité et conformité : journal des mineurs, consentements, quota partagé
+- **Journal de consultation des dossiers de mineurs** (ordonnance Art. 71) : toute lecture du dossier, du bulletin ou de la photo d'un élève **mineur** laisse une trace (qui, quel élève, quelle route, quand, depuis quelle adresse). Table dédiée `minor_record_access` (migration 038), séparée du journal d'audit général pour pouvoir être purgée selon une durée de conservation propre. La date de naissance est lue en base, jamais fournie par le client ; un élève majeur n'est pas journalisé. L'écriture est « au mieux » : un échec de journalisation ne bloque jamais la consultation.
+- **Gestion des consentements** (Art. 60) : consentements explicites par élève et par type (image, sortie, soins, données, transport, autre), avec auteur, lien de parenté, preuve et observations. **Un retrait ne supprime pas la ligne : il la date** (`withdrawn_at`), ce qui conserve la preuve ; un second retrait est refusé (409). Un seul consentement actif par (élève, type), garanti par un index unique partiel. Synthèse par élève pour repérer les dossiers incomplets. Écriture réservée au gérant (l'administrateur a toujours tous les droits), lecture ouverte.
+- **Écran « Consentements »** : deux onglets (consentements enregistrés / journal des consultations), formulaire d'enregistrement, retrait avec confirmation, panneau « dossiers incomplets ».
+- **Limitation de débit partagée entre instances** (`RATE_LIMIT_STORE=postgres`, migration 039) : les compteurs vivent dans `rate_limit_hits` et sont incrémentés en une instruction atomique (`INSERT … ON CONFLICT DO UPDATE`), donc plusieurs instances derrière un répartiteur partagent le même quota au lieu d'en autoriser chacune le plafond complet. En cas d'erreur base, la requête passe : une panne du compteur ne coupe pas le service.
+- **Audit des dépendances exploitable en intégration** : `scripts/audit-deps.js` résume `npm audit` par gravité, échoue (code 1) sur une vulnérabilité élevée ou critique non traitée, et accepte des exceptions justifiées et datées (`audit-exceptions.json`).
+- Tests : 32 unitaires, **130** d'intégration (5 nouveaux : journal mineur/majeur, bulletin, consentements et preuve, droits, quota partagé). Recette navigateur `tests/browser/recette-securite.js` : **19/19** (desktop + 390 px, aucune erreur JS, aucune violation CSP, aucun débordement).
+- Migrations 038 et 039, additives.
+
 ## [2.25.0] - 2026-12-06 — Présences hors connexion et synchronisation
 Ordonnance §8.5 : « saisie hors ligne, synchronisation au retour de connexion, gestion des conflits ». Migration **037** (additive).
 

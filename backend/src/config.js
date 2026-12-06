@@ -42,6 +42,8 @@ module.exports = {
   corsOrigins: list(env.CORS_ORIGINS),
   trustProxy: env.TRUST_PROXY === 'true',
   rateLimitApiPerMinute: Number(env.RATE_LIMIT_API_PER_MINUTE) || 600,
+  // « memory » (défaut, une seule instance) ou « postgres » : compteurs de limitation partagés entre instances.
+  rateLimitStore: env.RATE_LIMIT_STORE === 'postgres' ? 'postgres' : 'memory',
   loginMaxAttempts: Number(env.LOGIN_MAX_ATTEMPTS) || 10,
   loginWindowSeconds: Number(env.LOGIN_WINDOW_SECONDS) || 15 * 60
 };

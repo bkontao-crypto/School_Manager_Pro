@@ -46,12 +46,45 @@ function cors(req, res, next) {
 
 const limiters = [];
 
-// Fenêtre fixe, compteurs en mémoire (suffisant pour une instance unique ; à remplacer par Redis si plusieurs instances).
-function rateLimit({ windowMs, max, keyFn, message }) {
+// Fenêtre fixe. Deux modes :
+//  - mémoire (défaut) : suffisant pour une instance unique ;
+//  - partagé (RATE_LIMIT_STORE=postgres) : les compteurs vivent dans la table rate_limit_hits, donc plusieurs
+//    instances derrière un répartiteur partagent le même quota. C'est le mode à utiliser en production
+//    multi-instances : sinon chaque instance autorise le plafond complet et le quota effectif est multiplié.
+//
+// Le compteur partagé est incrémenté en une seule instruction atomique (INSERT … ON CONFLICT DO UPDATE), ce qui
+// évite toute course entre instances. En cas d'erreur base, on laisse passer : une panne du compteur ne doit pas
+// couper le service.
+function rateLimit({ windowMs, max, keyFn, message, store }) {
   const hits = new Map();
-  const limiter = (req, res, next) => {
+  const useDb = (store || config.rateLimitStore) === 'postgres';
+
+  const limiter = async (req, res, next) => {
     const now = Date.now();
     const key = keyFn ? keyFn(req) : req.ip || 'inconnu';
+
+    if (useDb) {
+      try {
+        const db = require('../utils/db');
+        const r = await db.query(
+          `INSERT INTO rate_limit_hits (bucket, window_start, count) VALUES ($1, to_timestamp($2), 1)
+           ON CONFLICT (bucket, window_start) DO UPDATE SET count = rate_limit_hits.count + 1
+           RETURNING count`,
+          [key, Math.floor(now / windowMs) * (windowMs / 1000)]
+        );
+        const count = Number(r.rows[0].count);
+        if (count > max) {
+          const resetAt = (Math.floor(now / windowMs) + 1) * windowMs;
+          res.setHeader('Retry-After', String(Math.ceil((resetAt - now) / 1000)));
+          return res.status(429).json({ error: message || 'Trop de requêtes, réessayez plus tard.' });
+        }
+        return next();
+      } catch (err) {
+        console.error('[rate-limit] compteur partagé indisponible :', err.message);
+        return next();
+      }
+    }
+
     let entry = hits.get(key);
     if (!entry || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + windowMs };

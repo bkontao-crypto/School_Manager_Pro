@@ -8,6 +8,7 @@ const fmtNumber = (n) => new Intl.NumberFormat('fr-FR').format(Number(n || 0));
 const money = (n) => `${fmtNumber(n)} F`;
 const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const displayDate = (v) => (v ? new Date(v).toLocaleDateString('fr-FR') : '—');
+const dateTime = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const renderCell = (v, fmt) => (v === null || v === undefined || v === '' ? '—' : escapeHtml(fmt ? fmt(v) : v));
 const cell = (v) => escapeHtml(v === null || v === undefined || v === '' ? '—' : v);
 
@@ -854,6 +855,7 @@ async function openModule(key, opts = {}) {
   if (key === 'tickets') return openTickets();
   if (key === 'attendance-roll') return openAttendanceRoll();
   if (key === 'sync-status') return openSyncStatus();
+  if (key === 'consents') return openConsents();
   if (!cfg) { moduleView.innerHTML = '<p class="p-6 text-slate-500">Section inconnue.</p>'; return; }
   const EXPORTABLE = { students: 'eleves.csv', grades: 'notes.csv', payments: 'paiements.csv' };
   if (listState.key !== key) { listState.key = key; listState.offset = 0; listState.q = ''; }
@@ -1185,7 +1187,6 @@ const BADGE = {
 };
 const badge = (value, text) => `<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${BADGE[value] || 'bg-slate-100 text-slate-600'}">${escapeHtml(text || value)}</span>`;
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const dateTime = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 // --- Discipline (Art. 22)
 async function openDiscipline() {
@@ -1430,6 +1431,97 @@ async function ticketDetail(id) {
     } catch (e) { $('tk-error').textContent = e.message; }
   });
   return p;
+}
+
+// --- Consentements et journal des consultations de dossiers de mineurs (Art. 60 et 71)
+const CONSENT_LABELS = { image: 'Droit à l’image', sortie: 'Sortie scolaire', soins: 'Soins d’urgence', donnees: 'Traitement des données', transport: 'Transport', autre: 'Autre' };
+
+async function openConsents() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('consents');
+  let tab = 'consents';
+  const [list, summary, log] = await Promise.all([
+    get('/api/consents?limit=100').catch(() => ({ data: [] })),
+    get('/api/consents/summary').catch(() => ({ data: [] })),
+    get('/api/consents/access-log?limit=100').catch(() => ({ data: [] }))
+  ]);
+  const consents = rows(list);
+  const incomplete = rows(summary).filter((s) => s.active === 0).slice(0, 8);
+  const accesses = rows(log);
+
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Conformité</p><h2 class="text-2xl font-bold text-slate-900">Consentements et journal des mineurs</h2></div>
+    <div class="flex gap-2">${writable ? '<button id="cs-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Enregistrer un consentement</button>' : ''}</div></div>
+    <div class="flex gap-2 border-b border-slate-200">
+      <button type="button" data-tab="consents" class="px-4 py-2 text-sm font-semibold border-b-2 border-blue-600 text-blue-700">Consentements (${fmtNumber(consents.length)})</button>
+      <button type="button" data-tab="log" class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">Journal des consultations (${fmtNumber(accesses.length)})</button>
+    </div>
+    <div id="cs-panel"></div>`;
+
+  const paintConsents = () => {
+    $('cs-panel').innerHTML = `<div class="grid lg:grid-cols-3 gap-4">
+      <section class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-3">Consentements enregistrés</h3>
+        <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">
+          <th class="py-3 px-3 first:pl-4">Élève</th><th class="py-3 px-3">Type</th><th class="py-3 px-3">Accordé par</th><th class="py-3 px-3">État</th><th class="py-3 pr-2">Action</th></tr></thead>
+          <tbody>${consents.length ? consents.map((c) => `<tr class="border-b border-slate-100">
+            <td class="py-3 px-3 first:pl-4"><span class="font-medium text-slate-800">${escapeHtml(c.student_name)}</span><span class="block text-xs text-slate-400">${escapeHtml(c.matricule || '')}</span></td>
+            <td class="py-3 px-3 text-slate-700">${escapeHtml(CONSENT_LABELS[c.kind] || c.kind)}</td>
+            <td class="py-3 px-3 text-slate-600">${escapeHtml(c.granted_by || '—')}${c.relationship ? `<span class="block text-xs text-slate-400">${escapeHtml(c.relationship)}</span>` : ''}</td>
+            <td class="py-3 px-3">${c.active ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">Actif</span>' : `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">Retiré le ${displayDate(c.withdrawn_at)}</span>`}</td>
+            <td class="py-3 pr-2">${writable && c.active ? `<button type="button" data-withdraw="${escapeHtml(c.id)}" class="text-red-600 hover:underline">Retirer</button>` : ''}</td></tr>`).join('')
+            : '<tr><td colspan="5" class="py-8 text-center text-slate-400">Aucun consentement enregistré.</td></tr>'}</tbody></table></div>
+        <p class="text-xs text-slate-500 mt-3">Un consentement retiré n’est jamais supprimé : la date du retrait est conservée comme preuve.</p>
+      </section>
+      <section class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-1">Dossiers incomplets</h3>
+        <p class="text-xs text-slate-500 mb-3">Élèves sans aucun consentement actif.</p>
+        ${incomplete.length ? `<div class="space-y-2">${incomplete.map((s) => `<div class="text-sm border-b border-slate-100 pb-2 last:border-0"><p class="font-medium text-slate-800">${escapeHtml(s.student_name)}</p><p class="text-xs text-slate-500">${escapeHtml(s.matricule || '')} · ${s.withdrawn} retiré(s)</p></div>`).join('')}</div>`
+          : '<p class="text-sm text-slate-400">Tous les élèves ont au moins un consentement actif.</p>'}
+      </section></div>`;
+    $('cs-panel').querySelectorAll('[data-withdraw]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await confirmDialog('Retirer ce consentement ?', 'La ligne est conservée et datée : la preuve du retrait reste disponible.'))) return;
+      try { await api('POST', `/api/consents/${encodeURIComponent(b.dataset.withdraw)}/withdraw`, {}); toast('Consentement retiré.'); openConsents(); }
+      catch (e) { toast(e.message, 'err'); }
+    }));
+  };
+
+  const paintLog = () => {
+    $('cs-panel').innerHTML = `<section class="bg-white rounded-2xl border border-slate-200 p-5">
+      <h3 class="font-bold mb-1">Journal des consultations de dossiers de mineurs</h3>
+      <p class="text-xs text-slate-500 mb-3">Chaque consultation du dossier, du bulletin ou de la photo d’un élève mineur est tracée : qui, quand, depuis quelle adresse.</p>
+      <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">
+        <th class="py-3 px-3 first:pl-4">Date</th><th class="py-3 px-3">Élève</th><th class="py-3 px-3">Consulté par</th><th class="py-3 px-3">Objet</th><th class="py-3 pr-2">Adresse</th></tr></thead>
+        <tbody>${accesses.length ? accesses.map((a) => `<tr class="border-b border-slate-100">
+          <td class="py-3 px-3 first:pl-4 whitespace-nowrap text-slate-700">${dateTime(a.created_at)}</td>
+          <td class="py-3 px-3"><span class="font-medium text-slate-800">${escapeHtml(a.student_name)}</span><span class="block text-xs text-slate-400">${escapeHtml(a.matricule || '')}</span></td>
+          <td class="py-3 px-3 text-slate-700">${escapeHtml(a.user_name || '—')}</td>
+          <td class="py-3 px-3 text-slate-600">${escapeHtml(a.action)}</td>
+          <td class="py-3 pr-2 text-xs text-slate-500">${escapeHtml(a.ip || '—')}</td></tr>`).join('')
+          : '<tr><td colspan="5" class="py-8 text-center text-slate-400">Aucune consultation enregistrée.</td></tr>'}</tbody></table></div></section>`;
+  };
+
+  const show = (which) => {
+    tab = which;
+    moduleView.querySelectorAll('[data-tab]').forEach((b) => {
+      const on = b.dataset.tab === which;
+      b.className = `px-4 py-2 text-sm font-semibold border-b-2 ${on ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500'}`;
+    });
+    if (which === 'consents') paintConsents(); else paintLog();
+  };
+  moduleView.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
+  show(tab);
+
+  if (writable) $('cs-add').addEventListener('click', () => formModal({
+    title: 'Enregistrer un consentement',
+    fields: [
+      { name: 'student_id', label: 'Élève', type: 'student', required: true },
+      { name: 'kind', label: 'Type de consentement', type: 'select', required: true, options: Object.entries(CONSENT_LABELS) },
+      { name: 'granted_by', label: 'Accordé par (nom du responsable)' },
+      { name: 'relationship', label: 'Lien avec l’élève (père, mère, tuteur…)' },
+      { name: 'evidence', label: 'Preuve (référence du formulaire signé)' },
+      { name: 'notes', label: 'Observations', type: 'textarea' }
+    ],
+    values: { kind: 'image' },
+    onSubmit: async (data) => { await api('POST', '/api/consents', data); toast('Consentement enregistré.'); openConsents(); }
+  }));
 }
 
 async function openReports() {
