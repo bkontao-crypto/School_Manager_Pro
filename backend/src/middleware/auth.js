@@ -3,19 +3,34 @@
 // Règle d'or : l'établissement (tenant) d'une requête vient UNIQUEMENT du jeton signé.
 // Le superadmin n'a pas d'établissement : il gère la plateforme (/api/platform) mais n'a AUCUN accès
 // aux données privées des établissements (élèves, notes, paiements, RH...). L'en-tête x-tenant-id est ignoré.
+//
+// Le jeton est lu dans l'en-tête « Authorization: Bearer » (comportement historique) ou, à défaut, dans le cookie
+// de session HttpOnly. Une requête authentifiée par cookie qui modifie des données doit passer la protection CSRF
+// (en-tête X-Requested-With et origine identique, voir utils/cookies.js).
 
 const config = require('../config');
 const jwt = require('../utils/jwt');
 const { accessProblem, isReadOnly } = require('../utils/license');
+const { COOKIE_NAME, parseCookies, cookieRequestAllowed } = require('../utils/cookies');
 const db = require('../utils/db');
 
-// Lit le jeton "Authorization: Bearer ..." ; renseigne req.user et req.tenantId s'il est valide. Ne bloque jamais.
+// Lit le jeton ; renseigne req.user et req.tenantId s'il est valide. Ne bloque jamais.
 function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
   const m = header.match(/^Bearer\s+(.+)$/i);
-  if (m) {
+  let raw = m ? m[1] : null;
+  let viaCookie = false;
+  if (!raw) {
+    const cookie = parseCookies(req.headers.cookie)[COOKIE_NAME];
+    if (cookie) { raw = cookie; viaCookie = true; }
+  }
+  if (raw) {
+    if (viaCookie && !cookieRequestAllowed(req)) {
+      req.authError = 'csrf';
+      return next();
+    }
     try {
-      const payload = jwt.verify(m[1], { secret: config.jwtSecret });
+      const payload = jwt.verify(raw, { secret: config.jwtSecret });
       req.user = {
         id: payload.sub,
         role: payload.role,
@@ -23,6 +38,7 @@ function authenticate(req, res, next) {
         name: payload.name || null
       };
       req.tenantId = req.user.role === 'superadmin' ? null : req.user.tenantId;
+      req.authVia = viaCookie ? 'cookie' : 'bearer';
     } catch (err) {
       req.authError = err.code === 'expired' ? 'expired' : 'invalid';
     }
@@ -32,6 +48,9 @@ function authenticate(req, res, next) {
 
 function requireAuth(req, res, next) {
   if (!req.user) {
+    if (req.authError === 'csrf') {
+      return res.status(403).json({ error: 'Requête refusée par la protection contre les requêtes intersites.', code: 'csrf' });
+    }
     const message = req.authError === 'expired' ? 'Session expirée, reconnectez-vous.' : 'Authentification requise.';
     return res.status(401).json({ error: message, code: req.authError || 'missing' });
   }
