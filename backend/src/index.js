@@ -6,7 +6,9 @@ const path = require('path');
 const config = require('./config');
 const db = require('./utils/db');
 const { authenticate, requireAuth, requireActiveAccount, enforceReadOnlyLicense, requireSuperAdmin, requireTenant } = require('./middleware/auth');
+const { issueSessionCookie, logout } = require('./middleware/session');
 const { gateRead } = require('./utils/permissions');
+const { logStudentConsultation } = require('./utils/consultationLog');
 const { enforceQuota } = require('./middleware/quota');
 const { securityHeaders, cors, rateLimit } = require('./middleware/security');
 const { errorHandler, apiNotFound } = require('./utils/http');
@@ -29,6 +31,9 @@ function buildApi() {
   api.use('/identity', require('./modules/identity').publicRouter);
 
   api.use(authenticate);
+  // Session par cookie HttpOnly : posé à la connexion, effacé à la déconnexion (avant le routeur /auth).
+  api.post('/auth/login', issueSessionCookie);
+  api.post('/auth/logout', logout);
   api.use('/auth', require('./modules/auth')); // /login public ; /me protégé dans le module
 
   // Tout ce qui suit exige un jeton valide.
@@ -65,7 +70,7 @@ function buildApi() {
   scoped.use('/broadcasts', gateRead('notifications'), require('./modules/broadcasts'));
   scoped.use('/portal', require('./modules/portal'));
   scoped.use('/parents', require('./modules/parents'));
-  scoped.use('/students', gateRead('students'), require('./modules/students'));
+  scoped.use('/students', gateRead('students'), logStudentConsultation, require('./modules/students')); // consultation des dossiers tracée
   scoped.use('/classes', gateRead('classes'), require('./modules/classes'));
   scoped.use('/teachers', gateRead('teachers'), require('./modules/teachers'));
   scoped.use('/attendances', gateRead('attendances'), require('./modules/attendances'));
