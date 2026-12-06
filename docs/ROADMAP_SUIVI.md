@@ -47,6 +47,7 @@ Le détail des corrections issues de l'audit est dans `docs/AUDIT_SUIVI.md`.
 - [x] Audit de sécurité final et plafond journalier de SMS / WhatsApp (v2.19.0)
 - [x] PDF des factures et avoirs joints aux e-mails + téléchargement (v2.18.0)
 - [x] Rappels d'impayés aux parents (manuel et automatique) par SMS, WhatsApp, e-mail (v2.17.0)
+- [x] Présences **hors connexion** (§8.5) : appel de classe sur l'appareil, file locale sans donnée nominative, synchronisation idempotente, arbitrage explicite des conflits, correction d'une présence (v2.25.0)
 - [ ] Notifications : fournisseur réel à configurer (compte Twilio, numéro expéditeur, modèles WhatsApp approuvés par Meta pour écrire hors fenêtre de 24 h)
 - [x] Vie scolaire — **discipline** (Art. 22) : incidents par élève, gravité, sanction avec période, historique et classement (v2.24.0)
 - [x] Vie scolaire — **calendrier et événements** (Art. 31) : événements datés, catégories, classe et public concernés, vue par période, prochains événements (v2.24.0)

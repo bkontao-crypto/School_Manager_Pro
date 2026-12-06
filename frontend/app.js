@@ -235,6 +235,8 @@ function showLogin(message) {
 function endSession(message) {
   session.token = null; session.user = null;
   store.del('smp.token');
+  // Les saisies hors ligne ne survivent pas à la déconnexion : elles appartiennent à la session qui les a faites.
+  if (typeof purgeOfflineQueue === 'function') purgeOfflineQueue();
   $('login-overlay').classList.remove('hidden');
   $('login-error').textContent = message || 'Session terminée. Veuillez vous reconnecter.';
   lastBannerMeta = null; loadPublicIdentity();
@@ -850,6 +852,8 @@ async function openModule(key, opts = {}) {
   if (key === 'discipline') return openDiscipline();
   if (key === 'events') return openEvents();
   if (key === 'tickets') return openTickets();
+  if (key === 'attendance-roll') return openAttendanceRoll();
+  if (key === 'sync-status') return openSyncStatus();
   if (!cfg) { moduleView.innerHTML = '<p class="p-6 text-slate-500">Section inconnue.</p>'; return; }
   const EXPORTABLE = { students: 'eleves.csv', grades: 'notes.csv', payments: 'paiements.csv' };
   if (listState.key !== key) { listState.key = key; listState.offset = 0; listState.q = ''; }
