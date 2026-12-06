@@ -51,7 +51,8 @@ function buildApi() {
   // Cloisonnement du portail parent : un compte « parent » n'atteint que /portal et la lecture des paramètres d'affichage.
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {
-      const ok = req.path.startsWith('/portal') || req.path.startsWith('/help') || (req.method === 'GET' && req.path.startsWith('/settings'));
+      const ok = req.path.startsWith('/portal') || req.path.startsWith('/help')
+        || (req.method === 'GET' && (req.path.startsWith('/settings') || req.path.startsWith('/events')));
       if (!ok) return res.status(403).json({ error: 'Accès réservé au portail parent.', code: 'parent_portal_only' });
     }
     next();
@@ -80,6 +81,10 @@ function buildApi() {
   scoped.use('/periods', gateRead('periods'), require('./modules/periods'));
   scoped.use('/timetable', gateRead('timetable'), require('./modules/timetable'));
   scoped.use('/reports', gateRead('reports'), require('./modules/reports'));
+  // Vie scolaire (ordonnance Art. 22, 31, 34) : discipline, calendrier, tickets.
+  scoped.use('/discipline', gateRead('discipline'), require('./modules/discipline'));
+  scoped.use('/events', gateRead('events'), require('./modules/events'));
+  scoped.use('/tickets', gateRead('tickets'), require('./modules/tickets'));
   // Aide & Support : version + coordonnées de support (aucune donnée métier). Ouvert à tous les rôles connectés.
   scoped.use('/help', require('./modules/help'));
   const accounts = require('./modules/settings');

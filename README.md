@@ -1,7 +1,7 @@
 # SCHOOL MANAGER PRO
 ERP scolaire multi-établissements (Node.js, Express, PostgreSQL, interface web installable PWA).
 
-**Version 2.23.0** — voir `docs/CHANGELOG.md`. Suivi des corrections : `docs/AUDIT_SUIVI.md`. Feuille de route : `docs/ROADMAP_SUIVI.md`.
+**Version 2.24.0** — voir `docs/CHANGELOG.md`. Suivi des corrections : `docs/AUDIT_SUIVI.md`. Feuille de route : `docs/ROADMAP_SUIVI.md`.
 
 ## Démarrage rapide (Windows, macOS, Linux)
 Prérequis : Node.js 18+, PostgreSQL 13+.

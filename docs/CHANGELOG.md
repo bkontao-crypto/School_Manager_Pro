@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.24.0] - 2026-12-06 — Vie scolaire : discipline, calendrier, tickets
+Répond aux exigences de l'ordonnance restées non documentées comme réalisées : **Art. 22** (discipline), **Art. 31** (calendrier et événements), **Art. 34** (tickets de demandes et d'incidents). Migration **036** (additive, aucune table existante modifiée).
+
+- **Discipline (Art. 22)** — `backend/src/modules/discipline.js`, écran « Discipline ».
+  - `GET /api/discipline` (filtres élève, classe, statut, gravité, motif, période ; pagination), `GET /api/discipline/summary` (classement par incidents graves puis par volume), `POST`, `PATCH /:id` (mise à jour partielle : sanction, dates, statut), `DELETE /:id`.
+  - Un incident est rattaché à un élève **de l'établissement du jeton** (clé composite `(student_id, tenant_id)`) ; un élève d'un autre établissement renvoie 422, jamais 404 silencieux.
+  - Sanction facultative avec période ; une fin antérieure au début est refusée (400), y compris en mise à jour partielle où l'autre date vient de la base.
+  - Écriture par défaut : enseignant et gérant ; le rôle `user` reste en lecture.
+- **Calendrier et événements (Art. 31)** — `backend/src/modules/events.js`, écran « Calendrier ».
+  - `GET /api/events` (période `from`/`to` inclusive, catégorie, classe, audience), `GET /api/events/upcoming` (30 jours), `POST`, `PATCH /:id`, `DELETE /:id`.
+  - Horodatages ISO 8601 validés ; fin antérieure au début refusée ; un événement sans classe ou d'audience « tous » apparaît dans les filtres classe et audience correspondants.
+  - Le portail parent peut lire les événements (`GET /events` autorisé dans le cloisonnement), sans accès en écriture.
+- **Tickets de demandes et d'incidents (Art. 34)** — `backend/src/modules/tickets.js`, écran « Tickets ».
+  - Référence **TCK-000001** par établissement, attribuée par `tenant_counters` **dans la même transaction** que l'insertion : deux créations simultanées ne peuvent pas obtenir le même numéro.
+  - `GET /api/tickets` (statut, priorité, catégorie, affectation, `mine=1`), `GET /api/tickets/:id` (avec fil), `POST`, `PATCH /:id` (statut, priorité, affectation ; `resolved_at` horodaté puis remis à NULL à la réouverture), `POST /:id/messages`, `DELETE /:id`.
+  - Tri par priorité (urgente d'abord) puis par date ; un ticket **clos** refuse les nouveaux messages (409).
+  - Écriture ouverte à tous les rôles de la matrice (tout le monde peut ouvrir un ticket).
+- **Permissions** : trois modules ajoutés à la matrice (`discipline`, `events`, `tickets`), donc configurables par l'administrateur dans Paramètres → Permissions.
+- **Interface** : trois écrans réels (listes, filtres, formulaires, fiche d'incident avec sanction, fil de ticket avec changement de statut), entrées de menu dans « Gestion académique » (Discipline, Calendrier) et « Communications » (Tickets).
+- Tests : 32 unitaires, **128** d'intégration (3 nouveaux blocs : discipline, calendrier, tickets — isolation entre établissements, références séquentielles, refus des dates incohérentes, ticket clos). Recette navigateur `tests/browser/recette-vie-scolaire.js` : **23/23** (desktop + 390 px, aucune erreur JS, aucune violation CSP, aucun débordement).
+
 ## [2.23.0] - 2026-12-06 — Aide & Support et affiche d'accueil sur téléphone
 - **Écran « Aide & Support »** (entrée de menu qui affichait « À venir ») : coordonnées du support renseignées par l'exploitant (`SUPPORT_EMAIL`, `SUPPORT_PHONE`, `SUPPORT_HOURS`), informations de diagnostic (version, établissement, rôle, compte) et bouton « Copier ces informations ». `GET /api/help` (nouveau module `backend/src/modules/help.js`) : accessible à tous les rôles connectés, y compris le parent (le cloisonnement du portail autorise désormais `/help`), refusé sans jeton (401). Aucune donnée métier n'est exposée. Sans configuration, l'écran l'indique explicitement au lieu d'afficher un contact inventé.
 - **Affiche d'accueil sur téléphone** : sous 768 px, l'image passe au-dessus et le texte en dessous (plus de texte superposé à l'illustration, point resté ouvert dans `AUDIT_SUIVI`). Vérifié à 390 px : aucun débordement horizontal, image de 144 px, texte sous l'image.

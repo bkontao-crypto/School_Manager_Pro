@@ -17,13 +17,18 @@ const MODULES = {
   students: 'Élèves', classes: 'Classes', teachers: 'Enseignants', timetable: 'Emploi du temps', grades: 'Notes',
   attendances: 'Présences', payments: 'Paiements', messages: 'Messages', library: 'Bibliothèque', canteen: 'Cantine',
   transport: 'Transport', hr: 'Personnel (RH)', documents: 'Documents', stocks: 'Stocks', reports: 'Rapports',
-  periods: 'Périodes scolaires', notifications: 'Notifications'
+  periods: 'Périodes scolaires', notifications: 'Notifications',
+  discipline: 'Discipline', events: 'Calendrier et événements', tickets: 'Tickets et incidents'
 };
 
 // Écriture par défaut, par module (le reste du monde : lecture, sauf « rapports »).
 const DEFAULT_WRITE = {
   attendances: ['teacher'], documents: ['teacher'], grades: ['teacher'], payments: ['accountant'],
-  messages: MESSAGE_ROLES // tout le monde peut écrire dans la messagerie
+  messages: MESSAGE_ROLES, // tout le monde peut écrire dans la messagerie
+  // Discipline : l'enseignant signale un incident ; le gérant peut aussi le traiter.
+  discipline: ['teacher', 'gerant'],
+  // Tickets : tout le monde peut ouvrir un ticket (Art. 34), y compris le personnel et les utilisateurs.
+  tickets: MESSAGE_ROLES
 };
 const DEFAULT_READ_ONLY_ROLES = { reports: ['accountant'] }; // rapports : comptable seulement (en plus de l'administrateur)
 // Aucun accès par défaut hors administrateur (D1 : paiements sauf comptable ; D2 : RH réservées à l'administrateur).

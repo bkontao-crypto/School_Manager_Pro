@@ -2405,5 +2405,140 @@ if (!TEST_URL) {
         } finally { delete process.env.NOTIFY_DAILY_LIMIT; }
       });
     });
+
+    // ---------------------------------------------------------------- Vie scolaire (Art. 22, 31, 34)
+    describe('Vie scolaire : discipline, calendrier, tickets', () => {
+      let studentA; let classA;
+
+      before(async () => {
+        classA = (await api('POST', '/api/classes', { token: tokens.adminA, body: { name: 'Vie scolaire 6e A' } })).json.data.id;
+        studentA = (await api('POST', '/api/students', { token: tokens.adminA, body: { matricule: 'VS-001', first_name: 'Awa', last_name: 'Traoré', class_id: classA } })).json.data.id;
+      });
+
+      it('discipline : incident, sanction, historique et résumé par élève', async () => {
+        const inc = await api('POST', '/api/discipline', {
+          token: tokens.teacherA,
+          body: { student_id: studentA, class_id: classA, occurred_on: '2026-11-12', category: 'indiscipline', severity: 'moyen', description: 'Bavardage répété en classe.' }
+        });
+        assert.equal(inc.status, 201);
+        assert.equal(inc.json.data.student_name, 'Awa Traoré');
+        assert.equal(inc.json.data.class_name, 'Vie scolaire 6e A');
+        assert.equal(inc.json.data.status, 'ouvert');
+
+        // La sanction est ajoutée ensuite, avec ses dates.
+        const patched = await api('PATCH', `/api/discipline/${inc.json.data.id}`, {
+          token: tokens.adminA,
+          body: { sanction: 'Travail supplémentaire', sanction_start: '2026-11-13', sanction_end: '2026-11-15', status: 'traite' }
+        });
+        assert.equal(patched.status, 200);
+        assert.equal(patched.json.data.sanction, 'Travail supplémentaire');
+        assert.equal(patched.json.data.status, 'traite');
+
+        // Fin de sanction antérieure au début : refusée.
+        assert.equal((await api('PATCH', `/api/discipline/${inc.json.data.id}`, {
+          token: tokens.adminA, body: { sanction_start: '2026-11-20', sanction_end: '2026-11-10' }
+        })).status, 400);
+
+        // Élève d'un autre établissement : refusé (422), jamais créé.
+        const foreign = await api('POST', '/api/discipline', {
+          token: tokens.adminB, body: { student_id: studentA, description: 'Intrusion' }
+        });
+        assert.equal(foreign.status, 422);
+
+        // Historique filtré par élève, et résumé.
+        const list = await api('GET', `/api/discipline?student_id=${studentA}`, { token: tokens.adminA });
+        assert.equal(list.json.meta.total, 1);
+        assert.equal((await api('GET', `/api/discipline?student_id=${studentA}`, { token: tokens.adminB })).json.meta.total, 0);
+        const summary = await api('GET', `/api/discipline/summary?student_id=${studentA}`, { token: tokens.adminA });
+        assert.equal(summary.json.data[0].incidents, 1);
+        assert.equal(summary.json.data[0].serious, 0);
+
+        // Le rôle « user » n'a pas l'écriture par défaut sur la discipline.
+        assert.equal((await api('POST', '/api/discipline', {
+          token: tokens.userA, body: { student_id: studentA, description: 'Sans droit' }
+        })).status, 403);
+
+        assert.equal((await api('DELETE', `/api/discipline/${inc.json.data.id}`, { token: tokens.adminA })).status, 200);
+        assert.equal((await api('GET', `/api/discipline?student_id=${studentA}`, { token: tokens.adminA })).json.meta.total, 0);
+      });
+
+      it('calendrier : événement daté, filtres de période et prochains événements', async () => {
+        const ev = await api('POST', '/api/events', {
+          token: tokens.adminA,
+          body: { title: 'Conseil de classe 1er trimestre', category: 'reunion', starts_at: '2026-12-10T09:00:00Z', ends_at: '2026-12-10T11:00:00Z', location: 'Salle des professeurs', audience: 'enseignants' }
+        });
+        assert.equal(ev.status, 201);
+        assert.equal(ev.json.data.title, 'Conseil de classe 1er trimestre');
+        assert.equal(ev.json.data.audience, 'enseignants');
+
+        // Fin avant le début : refusée.
+        assert.equal((await api('POST', '/api/events', {
+          token: tokens.adminA, body: { title: 'Incohérent', starts_at: '2026-12-10T11:00:00Z', ends_at: '2026-12-10T09:00:00Z' }
+        })).status, 400);
+        // Date illisible : refusée.
+        assert.equal((await api('POST', '/api/events', {
+          token: tokens.adminA, body: { title: 'Date invalide', starts_at: 'pas-une-date' }
+        })).status, 400);
+
+        // Filtre de période : le 10 décembre est inclus, le 11 ne l'est pas.
+        assert.equal((await api('GET', '/api/events?from=2026-12-10&to=2026-12-10', { token: tokens.adminA })).json.meta.total, 1);
+        assert.equal((await api('GET', '/api/events?from=2026-12-11&to=2026-12-20', { token: tokens.adminA })).json.meta.total, 0);
+        // Isolation : l'école B ne voit rien.
+        assert.equal((await api('GET', '/api/events', { token: tokens.adminB })).json.meta.total, 0);
+
+        // Un événement « tous » est visible par le filtre d'audience « parents ».
+        await api('POST', '/api/events', { token: tokens.adminA, body: { title: 'Journée portes ouvertes', starts_at: '2026-12-15T08:00:00Z', audience: 'tous' } });
+        assert.equal((await api('GET', '/api/events?audience=parents', { token: tokens.adminA })).json.meta.total, 1);
+
+        assert.equal((await api('DELETE', `/api/events/${ev.json.data.id}`, { token: tokens.adminA })).status, 200);
+      });
+
+      it('tickets : référence séquentielle par établissement, fil de messages, statuts', async () => {
+        const t1 = await api('POST', '/api/tickets', {
+          token: tokens.userA, body: { subject: 'Imprimante hors service', description: 'L’imprimante du secrétariat ne répond plus.', category: 'technique', priority: 'haute' }
+        });
+        assert.equal(t1.status, 201);
+        assert.match(t1.json.data.reference, /^TCK-\d{6}$/);
+        assert.equal(t1.json.data.status, 'ouvert');
+        assert.equal(t1.json.data.opened_by_name, 'simple@a.test');
+
+        const t2 = await api('POST', '/api/tickets', {
+          token: tokens.teacherA, body: { subject: 'Demande de manuels', description: 'Il manque 10 manuels de mathématiques.' }
+        });
+        assert.equal(t2.status, 201);
+        // Deux références distinctes, dans l'ordre de création.
+        assert.notEqual(t1.json.data.reference, t2.json.data.reference);
+        assert.equal(Number(t2.json.data.reference.slice(4)), Number(t1.json.data.reference.slice(4)) + 1);
+
+        // Le fil : un message, puis le détail le renvoie.
+        const msg = await api('POST', `/api/tickets/${t1.json.data.id}/messages`, { token: tokens.adminA, body: { body: 'Un technicien passe demain matin.' } });
+        assert.equal(msg.status, 201);
+        const detail = await api('GET', `/api/tickets/${t1.json.data.id}`, { token: tokens.adminA });
+        assert.equal(detail.json.data.messages.length, 1);
+        assert.equal(detail.json.data.messages[0].author_name, 'admin@a.test');
+        assert.equal(detail.json.data.message_count, 1);
+
+        // Affectation et résolution.
+        const adminId = (await api('GET', '/api/auth/me', { token: tokens.adminA })).json.data.id;
+        const resolved = await api('PATCH', `/api/tickets/${t1.json.data.id}`, { token: tokens.adminA, body: { status: 'resolu', assigned_to: adminId } });
+        assert.equal(resolved.status, 200);
+        assert.equal(resolved.json.data.status, 'resolu');
+        assert.ok(resolved.json.data.resolved_at);
+
+        // Un ticket clos refuse les nouveaux messages.
+        await api('PATCH', `/api/tickets/${t1.json.data.id}`, { token: tokens.adminA, body: { status: 'clos' } });
+        assert.equal((await api('POST', `/api/tickets/${t1.json.data.id}/messages`, { token: tokens.adminA, body: { body: 'Encore ?' } })).status, 409);
+
+        // Filtre « mes tickets » et isolation entre établissements.
+        assert.equal((await api('GET', '/api/tickets?mine=1', { token: tokens.userA })).json.meta.total, 1);
+        assert.equal((await api('GET', '/api/tickets', { token: tokens.adminB })).json.meta.total, 0);
+        assert.equal((await api('GET', `/api/tickets/${t1.json.data.id}`, { token: tokens.adminB })).status, 404);
+
+        // Priorité : les tickets urgents passent devant.
+        await api('POST', '/api/tickets', { token: tokens.adminA, body: { subject: 'Fuite d’eau', description: 'Toilettes du rez-de-chaussée.', priority: 'urgente' } });
+        const ordered = await api('GET', '/api/tickets', { token: tokens.adminA });
+        assert.equal(ordered.json.data[0].priority, 'urgente');
+      });
+    });
   });
 }
