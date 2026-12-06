@@ -1,6 +1,7 @@
 # Feuille de route de suivi — SCHOOL MANAGER PRO
-**Version :** 2.22.0 — **Date :** 2026-11-15
+**Version :** 2.22.0 — **Date :** 2026-11-15 — **Mise à jour du 2026-12-06 :** renvoi vers le suivi des fonctionnalités
 Le détail des corrections issues de l'audit est dans `docs/AUDIT_SUIVI.md`.
+**Suivi des fonctionnalités partielles et non faites (avec taux de réalisation) : `docs/SUIVI_FONCTIONNALITES.md`.** Ce fichier-ci conserve l'historique des fonctionnalités terminées ; une fonctionnalité entièrement faite y est reportée depuis le suivi.
 
 ## Fait (socle)
 - [x] Multi-établissements strict : isolation par jeton, clés composites, `NOT NULL` (migration 013)
@@ -29,11 +30,11 @@ Le détail des corrections issues de l'audit est dans `docs/AUDIT_SUIVI.md`.
 - [x] Bulletin : appréciation de l'enseignant et décision du conseil, impression / PDF (v2.11.0)
 - [x] Sauvegarde / restauration et guide de déploiement Windows (v2.11.0)
 - [x] Photos d'élèves téléversées de façon sécurisée ; emploi du temps : vue par enseignant et salles en conflit (v2.12.0)
-- [~] Paiement en ligne Orange Money / Moov Money : présent dans l'interface mais **désactivé (indisponible)** — intégration réelle à faire
+- [~] Paiement en ligne Orange Money / Moov Money : présent dans l'interface mais **désactivé (indisponible)** — intégration réelle à faire (suivi : `SUIVI_FONCTIONNALITES.md`, ligne 1)
 
-## Reste à faire
-- [ ] Vérifier l'ensemble sur un vrai PostgreSQL + Express installés (les tests ont été exécutés avec un banc de simulation, voir AUDIT_SUIVI)
-- [ ] `package-lock.json` (nécessite `npm install` avec accès au registre)
+## Reste à faire (le détail chiffré est dans `docs/SUIVI_FONCTIONNALITES.md`)
+- [ ] Vérifier l'ensemble sur un vrai PostgreSQL + Express installés (les tests ont été exécutés avec un banc de simulation, voir AUDIT_SUIVI ; incohérence avec ETAT_ACTUEL à clarifier)
+- [x] `package-lock.json` : présent à la racine du dépôt (constaté le 2026-12-06 dans la liste des fichiers)
 - [ ] Paiement en ligne réel (contrat marchand Orange Money / Moov Money, API, notification serveur)
 - [x] Permissions fines par module et par rôle, configurables par l'administrateur (v2.13.0)
 - [x] Portail parent limité aux enfants rattachés (v2.14.0)
