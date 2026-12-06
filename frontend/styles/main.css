@@ -31,3 +31,15 @@ body { font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif; background:
 .sidebar-promo { margin: 1.25rem .75rem .25rem; border-radius:1rem; padding:1.125rem 1rem; color:#fff; background: linear-gradient(135deg,#1d5fd8,#2e7cf6); text-align:center; display:flex; flex-direction:column; align-items:center; gap:.5rem; box-shadow:0 12px 24px -14px rgba(46,124,246,.8); }
 .sidebar-promo p { font-size:.8125rem; font-weight:600; line-height:1.35; }
 .brand-tile.hidden { display:none; }
+
+/* Affiche d'accueil sur téléphone : l'image au-dessus, le texte en dessous.
+   Corrige le texte superposé à l'illustration signalé dans AUDIT_SUIVI (v2.22.0). */
+@media (max-width: 767px) {
+  #hero-banner { display: block; min-height: 0; }
+  #hero-banner-img { position: relative; inset: auto; height: 9rem; }
+  #hero-banner-shade { display: none; }
+  #hero-banner-text:not(.hidden) { display: block; padding: 1rem 1.25rem; background: #0b1f4a; }
+  #hero-banner-title { font-size: 1.25rem; line-height: 1.3; }
+  #hero-banner-subtitle { font-size: .8125rem; }
+  #hero-dots { top: 7.5rem; bottom: auto; right: .75rem; }
+}
