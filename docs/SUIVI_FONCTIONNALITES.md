@@ -1,37 +1,40 @@
 # Suivi des fonctionnalités partielles et non faites — SCHOOL MANAGER PRO
 
-**Date de création :** 06/12/2026 — **Version du dépôt :** 2.22.0 — **Référentiel :** Ordonnance générale v1.1 + Avenant n°1  
-**Sources :** README, ROADMAP_SUIVI, ETAT_ACTUEL, AUDIT_SUIVI du dépôt (lecture documentaire).
+**Dernière mise à jour :** 2026-12-06 (Lot A) — **Version du dépôt :** 2.22.0 — **Référentiel :** Ordonnance générale v1.1 + Avenant n°1  
+**Sources :** README, ROADMAP_SUIVI, ETAT_ACTUEL, AUDIT_SUIVI du dépôt et lecture du code des modules concernés.
 
-**Statut de ce fichier :** suivi de référence des fonctionnalités partielles et non faites. Décision du commanditaire (06/12/2026) : ce fichier est joint à chaque livraison, avec les fonctionnalités effectuées mises à jour.
+**Statut de ce fichier :** suivi de référence des fonctionnalités partielles et non faites. Décisions du commanditaire (06/12/2026) : ce fichier est joint à chaque livraison, avec les fonctionnalités effectuées mises à jour ; à chaque réponse, un lot est mis en place effectivement.
 
 ## Méthode de calcul du taux de réalisation
 
 - Chaque fonctionnalité est découpée en sous-tâches vérifiables tirées de la documentation et de l'ordonnance.
-- **Taux = sous-tâches faites ÷ sous-tâches totales.** C'est un comptage, pas une estimation d'effort ou de temps : une sous-tâche difficile pèse autant qu'une sous-tâche simple.
-- « Faite » signifie déclarée réalisée dans la documentation du dépôt. Le code n'a pas été lu et les tests n'ont pas été exécutés par l'auteur de ce document (Art. 71).
+- **Taux = sous-tâches « Faites » ÷ sous-tâches totales.** C'est un comptage, pas une estimation d'effort ou de temps.
+- Statuts d'une sous-tâche : **Faite** (vérifiée : test exécuté avec résultat, ou fonctionnement constaté), **Développée** (code écrit et poussé, non testé : ne compte pas dans le taux), **À faire**.
+- Le code livré par l'agent n'est « Développé » qu'après relecture ; il ne devient « Faite » qu'après exécution des tests sur la machine du commanditaire, résultats communiqués.
 - Les fonctionnalités « non documentées » sont à 0 % par défaut : elles peuvent exister en partie dans le code, à vérifier.
-- Le découpage en sous-tâches est modifiable ; un autre découpage donnerait d'autres taux.
 
 ## 1. Tableau récapitulatif — fonctionnalités partielles
 
-| # | Fonctionnalité | Faites / Total | Taux | Progression |
-|---|---|---|---|---|
-| 1 | Paiement en ligne Orange Money / Moov Money | 1 / 5 | **20 %** | ██░░░░░░░░ |
-| 2 | Notifications SMS / WhatsApp / e-mail | 5 / 8 | **63 %** | ██████░░░░ |
-| 3 | E-mails (SMTP) | 3 / 6 | **50 %** | █████░░░░░ |
-| 4 | Permissions et profils | 2 / 8 | **25 %** | ██░░░░░░░░ |
-| 5 | Messagerie interne | 2 / 8 | **25 %** | ██░░░░░░░░ |
-| 6 | RH, bibliothèque, cantine, transport, stocks, documents | 6 / 13 | **46 %** | ████░░░░░░ |
-| 7 | Affichage mobile et tablette | 4 / 7 | **57 %** | █████░░░░░ |
-| 8 | PWA et fonctionnement hors connexion | 4 / 8 | **50 %** | █████░░░░░ |
-| 9 | Sauvegarde et restauration | 4 / 8 | **50 %** | █████░░░░░ |
-| 10 | Sécurité avancée | 1 / 8 | **13 %** | █░░░░░░░░░ |
-| 11 | Environnement de tests | 3 / 6 | **50 %** | █████░░░░░ |
-| 12 | Délibération et conseil de classe | 2 / 7 | **29 %** | ██░░░░░░░░ |
-| 13 | Emploi du temps intelligent | 4 / 8 | **50 %** | █████░░░░░ |
-| 14 | Multi-établissements (groupes scolaires) | 1 / 6 | **17 %** | █░░░░░░░░░ |
-| | **Total des fonctionnalités partielles** | **42 / 106** | **40 %** | ████░░░░░░ |
+| # | Fonctionnalité | Faites / Total | Taux | Développées (non testées) | Progression |
+|---|---|---|---|---|---|
+| 1 | Paiement en ligne Orange Money / Moov Money | 1 / 5 | **20 %** | 0 | ██░░░░░░░░ |
+| 2 | Notifications SMS / WhatsApp / e-mail | 5 / 8 | **63 %** | 0 | ██████░░░░ |
+| 3 | E-mails (SMTP) | 3 / 6 | **50 %** | 0 | █████░░░░░ |
+| 4 | Permissions et profils | 2 / 8 | **25 %** | 0 | ██░░░░░░░░ |
+| 5 | Messagerie interne | 2 / 8 | **25 %** | 0 | ██░░░░░░░░ |
+| 6 | RH, bibliothèque, cantine, transport, stocks, documents | 6 / 13 | **46 %** | 0 | ████░░░░░░ |
+| 7 | Affichage mobile et tablette | 4 / 7 | **57 %** | 0 | █████░░░░░ |
+| 8 | PWA et fonctionnement hors connexion | 4 / 8 | **50 %** | 0 | █████░░░░░ |
+| 9 | Sauvegarde et restauration | 4 / 8 | **50 %** | 0 | █████░░░░░ |
+| 10 | Sécurité avancée | 1 / 8 | **13 %** | 0 | █░░░░░░░░░ |
+| 11 | Environnement de tests | 3 / 6 | **50 %** | 0 | █████░░░░░ |
+| 12 | Délibération et conseil de classe | 2 / 7 | **29 %** | 0 | ██░░░░░░░░ |
+| 13 | Emploi du temps intelligent | 4 / 8 | **50 %** | 0 | █████░░░░░ |
+| 14 | Multi-établissements (groupes scolaires) | 1 / 6 | **17 %** | 0 | █░░░░░░░░░ |
+| 15 | **Contrat et licence (Lot A)** | 0 / 12 | **0 %** | **7** | ░░░░░░░░░░ |
+| | **Total des fonctionnalités partielles** | **42 / 118** | **36 %** | **7** | ███░░░░░░░ |
+
+Le total baisse de 40 % à 36 % parce que la fonctionnalité 15, ajoutée avec le Lot A, est à 0 % vérifié : 7 sous-tâches sont développées mais pas encore testées.
 
 ## 2. Tableau récapitulatif — fonctionnalités pas faites
 
@@ -100,8 +103,8 @@ Note : le paiement en ligne réel figure dans le tableau des fonctionnalités pa
 
 | Sous-tâche | Statut |
 |---|---|
-| Matrice par module et par rôle | Faite |
-| Rôle parent à accès fixe | Faite |
+| Matrice par module et par rôle (relue dans le code le 06/12/2026) | Faite |
+| Rôle parent à accès fixe (relu dans le code) | Faite |
 | 19 profils de l'ordonnance | À faire |
 | Profils personnalisés | À faire |
 | Droits par action (valider, exporter, annuler…) | À faire |
@@ -109,13 +112,15 @@ Note : le paiement en ligne réel figure dans le tableau des fonctionnalités pa
 | Validation hiérarchique | À faire |
 | Retrait de l'accès lecture historique du rôle « user » | À faire |
 
+Les droits limités au contrat (Art. 9) sont suivis dans la fonctionnalité 15.
+
 ### 5. Messagerie interne — 25 % (2 / 8)
 
 | Sous-tâche | Statut |
 |---|---|
 | Fil de messages et conversations | Faite |
 | Recette navigateur 9/9 | Faite |
-| Coches envoyé / délivré / lu | À faire |
+| Coches envoyé / délivré / lu (migration 031 présente : à vérifier) | À faire |
 | Présence en ligne et « en train d'écrire » | À faire |
 | Notes vocales | À faire |
 | Pièces jointes contrôlées | À faire |
@@ -238,14 +243,34 @@ Note : le paiement en ligne réel figure dans le tableau des fonctionnalités pa
 | Élèves transférables | À faire |
 | Stocks mutualisés | À faire |
 
+### 15. Contrat et licence (Lot A) — 0 % vérifié (0 / 12), 7 développées non testées
+
+Branche `lot-a-contrat-licence`. Détail : `docs/LOT_A_CONTRAT_LICENCE.md`.
+
+| Sous-tâche | Statut |
+|---|---|
+| Permissions limitées aux modules du contrat, y compris pour l'administrateur (Art. 9) | Développée |
+| API superadmin : modules d'un pack et d'un établissement, catalogue | Développée |
+| Modules d'un pack copiés sur l'établissement à l'attribution (Art. 7, migration 036) | Développée |
+| Licence expirée : accès en consultation seule | Développée |
+| Statuts essai et résilié (résilié final) | Développée |
+| État de la licence pour l'interface (`GET /api/license`) | Développée |
+| Tests unitaires du lot (`tests/unit/license-contract.test.js`) | Développée |
+| Statut « en préparation » bloquant | À faire |
+| Interface : bannière « consultation seule » et masquage des modules hors contrat | À faire |
+| Interface superadmin : choix des modules, résiliation, statut de contrat | À faire |
+| Demande de renouvellement par l'établissement | À faire |
+| Tests d'intégration du lot et mise à jour des tests existants sur licence expirée | À faire |
+
 ## 4. Réserves et incohérences à lever
 
-- Les statuts viennent de la documentation ; aucune exécution de tests ni lecture du code par l'auteur de ce document.
+- Les statuts viennent de la documentation et de la lecture de quelques fichiers de code ; aucun test n'a été exécuté par l'auteur de ce document.
 - Incohérence entre AUDIT_SUIVI (banc de simulation pour Express et pg) et ETAT_ACTUEL (122 tests d'intégration sur PostgreSQL de test) : à clarifier.
 - ROADMAP_SUIVI n'est pas alignée sur les 19 phases ; aucun pourcentage par phase n'est donné ici.
 - Le taux global ci-dessus ne concerne que les fonctionnalités partielles ; il n'est pas l'avancement du projet.
-- Procédure en conflit : l'Avenant n°1 demande des pourcentages calculés sur des tâches vérifiables, l'ancienne PROCEDURE_AGENT interdisait les pourcentages inventés. Ce comptage de sous-tâches vise à rester vérifiable ; ZIP à chaque réponse et format du compte rendu : arbitrage en attente.
+- Procédure en conflit : ZIP à chaque réponse et format du compte rendu (Avenant n°1 contre ancienne procédure) : arbitrage en attente.
+- Lot A : des tests d'intégration existants (`api.test.js`, 188 Ko, non relu) peuvent attendre l'ancien refus 403 d'une licence expirée ; ils sont à identifier à la première exécution.
 
 ## 5. Règle de mise à jour
 
-Ce fichier est joint à chaque livraison, avec les fonctionnalités effectuées mises à jour. Une sous-tâche ne passe à « Faite » qu'après vérification réelle (code lu ou test exécuté, avec résultat). Toute baisse de taux (régression) est signalée avec son motif. Une fonctionnalité entièrement faite quitte ce tableau et est reportée dans `ROADMAP_SUIVI.md` (section « Fait »).
+Ce fichier est joint à chaque livraison, avec les fonctionnalités effectuées mises à jour. Une sous-tâche ne passe à « Faite » qu'après vérification réelle (test exécuté avec résultat). Toute baisse de taux (régression ou ajout de sous-tâches) est signalée avec son motif. Une fonctionnalité entièrement faite quitte ce tableau et est reportée dans `ROADMAP_SUIVI.md` (section « Fait »).
