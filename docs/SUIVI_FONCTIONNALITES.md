@@ -1,7 +1,7 @@
 # Suivi des fonctionnalités partielles et non faites — SCHOOL MANAGER PRO
 
-**Dernière mise à jour :** 2026-12-06 (Lot B) — **Version du dépôt :** 2.22.0 — **Référentiel :** Ordonnance générale v1.1 + Avenant n°1  
-**Sources :** README, ROADMAP_SUIVI, ETAT_ACTUEL, AUDIT_SUIVI du dépôt et lecture du code des modules concernés.
+**Dernière mise à jour :** 2026-12-06 (Lot C) — **Version du dépôt :** 2.22.0 — **Référentiel :** Ordonnance générale v1.1 + Avenant n°1  
+**Branche de travail :** `lot-a-contrat-licence` (lots A, B et C, code développé et non testé) — **Sources :** documentation du dépôt et lecture du code des modules concernés.
 
 **Statut de ce fichier :** suivi de référence des fonctionnalités partielles et non faites. Décisions du commanditaire (06/12/2026) : ce fichier est joint à chaque livraison, avec les fonctionnalités effectuées mises à jour ; à chaque réponse, un lot est mis en place effectivement ; le pourcentage estimé de la tâche effectuée est indiqué en première position de chaque réponse.
 
@@ -13,6 +13,21 @@
 - Le code livré par l'agent n'est « Développé » qu'après relecture ; il ne devient « Faite » qu'après exécution des tests sur la machine du commanditaire, résultats communiqués.
 - Les fonctionnalités « non documentées » sont à 0 % par défaut : elles peuvent exister en partie dans le code, à vérifier.
 - Le pourcentage placé en tête de chaque réponse est une estimation de l'achèvement de la tâche demandée (code, documentation), distincte du taux vérifié ci-dessous.
+
+## 0. État d'actualisation du 06/12/2026
+
+| Lot | Contenu | Statut | Fiche |
+|---|---|---|---|
+| A | Contrat et licence : modules limités au contrat, licence expirée en consultation seule, statuts essai et résilié, `GET /api/license`, migration 036 | Développé, non testé | `docs/LOT_A_CONTRAT_LICENCE.md` |
+| B | Droits par action : registre d'actions sensibles, annulation de paiement avec motif, réglage par l'administrateur, migration 037 | Développé, non testé | `docs/LOT_B_DROITS_PAR_ACTION.md` |
+| C | Sécurité : cookie de session HttpOnly avec protection CSRF, déconnexion, journal de consultation des dossiers d'élèves | Développé côté serveur, non testé ; interface non migrée | `docs/LOT_C_SECURITE.md` |
+
+Mouvements de taux depuis la livraison précédente :
+
+- **Fonctionnalité 10, Sécurité avancée :** passe de 8 à 10 sous-tâches (cookie serveur et interface séparés, journal élèves et autres dossiers séparés) ; 2 sous-tâches développées, 1 faite, taux vérifié 10 %.
+- **Total :** 42 / 122, soit 34 % (35 % auparavant), parce que 2 sous-tâches ont été ajoutées sans qu'aucune ne soit encore vérifiée.
+- **Sous-tâches développées en attente de test :** 11 (7 pour le lot A, 2 pour le lot B, 2 pour le lot C).
+- **Aucune fonctionnalité n'est passée au statut « Faite » depuis la livraison précédente** : l'agent ne peut pas exécuter les tests.
 
 ## 1. Tableau récapitulatif — fonctionnalités partielles
 
@@ -27,15 +42,13 @@
 | 7 | Affichage mobile et tablette | 4 / 7 | **57 %** | 0 | █████░░░░░ |
 | 8 | PWA et fonctionnement hors connexion | 4 / 8 | **50 %** | 0 | █████░░░░░ |
 | 9 | Sauvegarde et restauration | 4 / 8 | **50 %** | 0 | █████░░░░░ |
-| 10 | Sécurité avancée | 1 / 8 | **13 %** | 0 | █░░░░░░░░░ |
+| 10 | Sécurité avancée | 1 / 10 | **10 %** | **2** | █░░░░░░░░░ |
 | 11 | Environnement de tests | 3 / 6 | **50 %** | 0 | █████░░░░░ |
 | 12 | Délibération et conseil de classe | 2 / 7 | **29 %** | 0 | ██░░░░░░░░ |
 | 13 | Emploi du temps intelligent | 4 / 8 | **50 %** | 0 | █████░░░░░ |
 | 14 | Multi-établissements (groupes scolaires) | 1 / 6 | **17 %** | 0 | █░░░░░░░░░ |
 | 15 | Contrat et licence (Lot A) | 0 / 12 | **0 %** | **7** | ░░░░░░░░░░ |
-| | **Total des fonctionnalités partielles** | **42 / 120** | **35 %** | **9** | ███░░░░░░░ |
-
-Le total baisse de 36 % à 35 % parce que la fonctionnalité 4 passe de 8 à 10 sous-tâches (les droits par action sont détaillés) alors que rien n'est encore vérifié.
+| | **Total des fonctionnalités partielles** | **42 / 122** | **34 %** | **11** | ███░░░░░░░ |
 
 ## 2. Tableau récapitulatif — fonctionnalités pas faites
 
@@ -102,7 +115,7 @@ Note : le paiement en ligne réel figure dans le tableau des fonctionnalités pa
 
 ### 4. Permissions et profils — 20 % (2 / 10), 2 développées non testées
 
-Branche `lot-a-contrat-licence`. Détail du lot B : `docs/LOT_B_DROITS_PAR_ACTION.md`.
+Détail du lot B : `docs/LOT_B_DROITS_PAR_ACTION.md`.
 
 | Sous-tâche | Statut |
 |---|---|
@@ -188,13 +201,17 @@ Les droits limités au contrat (Art. 9) sont suivis dans la fonctionnalité 15.
 | Copies hors machine | À faire |
 | Historique et contrôle d'intégrité | À faire |
 
-### 10. Sécurité avancée — 13 % (1 / 8)
+### 10. Sécurité avancée — 10 % (1 / 10), 2 développées non testées
+
+Détail du lot C : `docs/LOT_C_SECURITE.md`.
 
 | Sous-tâche | Statut |
 |---|---|
 | Audit de sécurité interne | Faite |
-| Cookie HttpOnly à la place de localStorage | À faire |
-| Journal de consultation des dossiers de mineurs | À faire |
+| Cookie de session HttpOnly côté serveur : émission, lecture, protection CSRF, déconnexion | Développée |
+| Journal de consultation des dossiers d'élèves (mineurs) | Développée |
+| Interface passée au cookie seul (suppression du jeton dans `localStorage`, en-tête `X-Requested-With`) | À faire |
+| Journal de consultation des autres dossiers sensibles (RH, discipline, informations médicales) | À faire |
 | Test d'intrusion par un tiers | À faire |
 | Analyse des dépendances (npm audit) | À faire |
 | Limitation de débit partagée multi-instances | À faire |
@@ -250,7 +267,7 @@ Les droits limités au contrat (Art. 9) sont suivis dans la fonctionnalité 15.
 
 ### 15. Contrat et licence (Lot A) — 0 % vérifié (0 / 12), 7 développées non testées
 
-Branche `lot-a-contrat-licence`. Détail : `docs/LOT_A_CONTRAT_LICENCE.md`.
+Détail : `docs/LOT_A_CONTRAT_LICENCE.md`.
 
 | Sous-tâche | Statut |
 |---|---|
@@ -274,8 +291,11 @@ Branche `lot-a-contrat-licence`. Détail : `docs/LOT_A_CONTRAT_LICENCE.md`.
 - ROADMAP_SUIVI n'est pas alignée sur les 19 phases ; aucun pourcentage par phase n'est donné ici.
 - Le taux global ci-dessus ne concerne que les fonctionnalités partielles ; il n'est pas l'avancement du projet.
 - Procédure en conflit : ZIP à chaque réponse et format du compte rendu (Avenant n°1 contre ancienne procédure) : arbitrage en attente.
-- Lots A et B : des tests d'intégration existants (`api.test.js`, 188 Ko, non relu) peuvent échouer (licence expirée jadis refusée en 403 ; colonnes de la migration 037 dans la liste des paiements). À identifier à la première exécution.
-- Le lot B repose sur le lot A (branche commune) : les deux migrations (036, 037) sont à appliquer ensemble sur une copie de la base.
+- Lots A, B et C : des tests d'intégration existants (`api.test.js`, 188 Ko, non relu) peuvent échouer (licence expirée jadis refusée en 403 ; colonnes de la migration 037 dans la liste des paiements). À identifier à la première exécution.
+- Les migrations 036 et 037 sont à appliquer ensemble, sur une copie de la base, avant tout essai.
+- Le lot C ne supprime pas encore le jeton de `localStorage` : tant que l'interface n'est pas migrée (fichier `frontend/app.js` de 227 Ko non modifié), le risque d'exposition du jeton par un script injecté reste présent.
+- Ne pas fusionner la branche dans `main` avant vérification : Render suit `main`.
+- `docs/SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` : obsolète, suppression à confirmer par le commanditaire.
 
 ## 5. Règle de mise à jour
 
