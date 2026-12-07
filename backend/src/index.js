@@ -56,6 +56,18 @@ function buildApi() {
   // Routes métier : l'établissement vient uniquement du jeton ; le superadmin n'y a pas accès.
   const scoped = express.Router();
   scoped.use(requireTenant);
+  // Cloisonnement strict : une requête ne peut jamais désigner un autre établissement que celui du jeton.
+  // Toute tentative (en-tête x-tenant-id, ?tenant_id=, corps tenant_id) est refusée explicitement.
+  scoped.use((req, res, next) => {
+    if (req.path.startsWith('/online-payments/webhook')) return next();
+    const claimed = [req.headers['x-tenant-id'], req.query.tenant_id, req.query.tenantId,
+      req.body && req.body.tenant_id, req.body && req.body.tenantId]
+      .filter((v) => v !== undefined && v !== null && v !== '');
+    if (claimed.some((v) => String(v) !== String(req.tenantId))) {
+      return res.status(403).json({ error: 'Accès refusé : cet établissement n’est pas le vôtre.', code: 'foreign_tenant' });
+    }
+    return next();
+  });
   // Cloisonnement du portail parent : un compte « parent » n'atteint que /portal et la lecture des paramètres d'affichage.
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {

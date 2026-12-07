@@ -16,7 +16,15 @@ const { BANNER_REQUIREMENTS, checkBanner } = require('../utils/image');
 const { licenseState } = require('../utils/license');
 
 const settings = express.Router();
-settings.use('/identity', require('./identity').tenantEdit);
+// Identité du site (nom, slogan, logo) : LECTURE pour les utilisateurs de l'établissement.
+// Toute écriture est refusée à l'admin local : elle est réservée au superadmin
+// (/api/platform/tenants/:tenantId/identity).
+settings.use('/identity', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(403).json({ error: 'Le nom et la photo du site sont réservés au super administrateur.', code: 'superadmin_only' });
+  }
+  return next();
+}, require('./identity').tenantEdit);
 settings.get('/', wrap(async (req, res) => {
   const r = await db.query('SELECT id, code, name, status FROM tenants WHERE id = $1', [req.tenantId]);
   if (!r.rows.length) throw new HttpError(404, 'Établissement introuvable.');
