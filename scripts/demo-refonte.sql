@@ -158,3 +158,20 @@ SELECT t.id, x.st::uuid, 'fd000000-0000-4000-8000-000000000001'::uuid, 'Mère', 
   CROSS JOIN (VALUES ('c0000000-0000-4000-8000-000000000001'), ('c0000000-0000-4000-8000-000000000002')) AS x(st)
  WHERE t.code = 'DEMO'
 ON CONFLICT (student_id, parent_id) DO NOTHING;
+
+-- 12. Cours LMS publié + leçons → alimente le bloc « Devoirs et travaux » du tableau de bord.
+INSERT INTO lms_courses (id, tenant_id, title, description, class_id, status)
+SELECT 'e0000000-0000-4000-8000-000000000001'::uuid, t.id, 'Mathématiques — Chapitre 4',
+       'Fractions, décimaux et proportionnalité.', 'a0000000-0000-4000-8000-000000000001'::uuid, 'publie'
+  FROM tenants t WHERE t.code = 'DEMO'
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO lms_lessons (id, tenant_id, course_id, title, content, position)
+SELECT x.id::uuid, t.id, 'e0000000-0000-4000-8000-000000000001'::uuid, x.title, x.content, x.pos
+  FROM tenants t
+  CROSS JOIN (VALUES
+    ('e1000000-0000-4000-8000-000000000001', 'Exercices 1 à 5 — additions de fractions', 'À rendre pour le prochain cours.', 1),
+    ('e1000000-0000-4000-8000-000000000002', 'Problème de proportionnalité', 'Résoudre les deux situations proposées.', 2)
+  ) AS x(id, title, content, pos)
+ WHERE t.code = 'DEMO'
+ON CONFLICT (id) DO NOTHING;

@@ -3164,5 +3164,211 @@ if (!TEST_URL) {
         await pool.query('UPDATE tenants SET max_contacts = NULL WHERE id = $1', [TA]);
       });
     });
+
+    // ================================================================
+    // Refonte 2026-12 · GET /api/stats/home (tableau de bord multiprofils)
+    // ================================================================
+    describe('Refonte 2026-12 · tableau de bord multiprofils', () => {
+      let classA;
+      let classB;
+      let studentA1;
+      let studentA2;
+      let studentB1;
+      let parentToken;
+      let parentId;
+      let teacherId;
+
+      before(async () => {
+        // Deux classes dans A, une dans B.
+        classA = (await pool.query(
+          "INSERT INTO classes (tenant_id, name, level) VALUES ($1, 'CM2-A', 'Primaire') RETURNING id", [TA])).rows[0].id;
+        classB = (await pool.query(
+          "INSERT INTO classes (tenant_id, name, level) VALUES ($1, 'CM2-B', 'Primaire') RETURNING id", [TB])).rows[0].id;
+
+        // Élèves : deux dans A (dont un dans classA), un dans B.
+        studentA1 = (await api('POST', '/api/students', {
+          token: tokens.adminA, body: { matricule: 'HOME-A1', first_name: 'Fatou', last_name: 'Diallo', class_id: classA }
+        })).json.data.id;
+        studentA2 = (await api('POST', '/api/students', {
+          token: tokens.adminA, body: { matricule: 'HOME-A2', first_name: 'Moussa', last_name: 'Traoré', class_id: classA }
+        })).json.data.id;
+        studentB1 = (await api('POST', '/api/students', {
+          token: tokens.adminB, body: { matricule: 'HOME-B1', first_name: 'Awa', last_name: 'Koné', class_id: classB }
+        })).json.data.id;
+
+        // Fiche enseignant rattachée au compte prof@a.test (jointure par e-mail).
+        teacherId = (await pool.query(
+          "INSERT INTO teachers (tenant_id, first_name, last_name, email) VALUES ($1, 'Prof', 'Test', 'prof@a.test') RETURNING id",
+          [TA])).rows[0].id;
+        await pool.query('INSERT INTO class_teachers (tenant_id, class_id, teacher_id, subject, is_main) VALUES ($1, $2, $3, $4, true)',
+          [TA, classA, teacherId, 'Mathématiques']);
+
+        // Emploi du temps : un créneau pour classA.
+        await pool.query(
+          `INSERT INTO timetable_slots (tenant_id, class_id, teacher_id, subject, day_of_week, start_time, end_time, room)
+           VALUES ($1, $2, $3, 'Mathématiques', 1, '08:00', '10:00', 'Salle 1')`,
+          [TA, classA, teacherId]);
+
+        // Notes et présences réelles pour l'élève A1.
+        await api('POST', '/api/grades', {
+          token: tokens.teacherA, body: { student_id: studentA1, subject: 'Mathématiques', score: 15, coefficient: 2, date: '2026-11-10' }
+        });
+        await api('POST', '/api/attendances', {
+          token: tokens.teacherA, body: { student_id: studentA1, class_id: classA, date: '2026-11-10', status: 'present' }
+        });
+
+        // Cours LMS publié + leçon → alimente le bloc « Devoirs ».
+        const course = await api('POST', '/api/lms/courses', {
+          token: tokens.adminA, body: { title: 'Fractions et décimaux', class_id: classA }
+        });
+        assert.equal(course.status, 201, course.text);
+        const courseId = course.json.data.id;
+        const lesson = await api('POST', `/api/lms/courses/${courseId}/lessons`, {
+          token: tokens.adminA, body: { title: 'Exercices 1 à 5', position: 1 }
+        });
+        assert.equal(lesson.status, 201, lesson.text);
+        const pub = await api('POST', `/api/lms/courses/${courseId}/publish`, { token: tokens.adminA });
+        assert.equal(pub.status, 200, pub.text);
+
+        // Responsable rattaché aux DEUX enfants de A, puis compte portail.
+        const link1 = await api('POST', `/api/students/${studentA1}/parents`, {
+          token: tokens.adminA, body: { first_name: 'Aminata', last_name: 'Diallo', email: 'maman@a.test', is_primary: true }
+        });
+        assert.equal(link1.status, 201, link1.text);
+        parentId = link1.json.data.parent_id;
+        const link2 = await api('POST', `/api/students/${studentA2}/parents`, {
+          token: tokens.adminA, body: { first_name: 'Aminata', last_name: 'Diallo', email: 'maman@a.test' }
+        });
+        assert.equal(link2.status, 201, link2.text);
+        assert.equal(link2.json.data.reused, true, 'le responsable doit être réutilisé, pas dupliqué');
+
+        const acc = await api('POST', `/api/parents/${parentId}/account`, {
+          token: tokens.adminA, body: { email: 'maman@a.test', password: PASSWORD }
+        });
+        assert.equal(acc.status, 201, acc.text);
+        parentToken = await login('maman@a.test', 'ECOLEA');
+      });
+
+      it('administrateur : profil « admin », tuiles et métriques de SON établissement', async () => {
+        const r = await api('GET', '/api/stats/home', { token: tokens.adminA });
+        assert.equal(r.status, 200, r.text);
+        const d = r.json.data;
+        assert.equal(d.profile, 'admin');
+        assert.ok(Array.isArray(d.tiles) && d.tiles.length >= 3);
+        assert.ok(d.metrics.students >= 2);
+        // Aucune donnée de l'établissement B.
+        assert.ok(!JSON.stringify(d).includes('HOME-B1'));
+        assert.ok(!JSON.stringify(d).includes('Awa'));
+      });
+
+      it('cloisonnement : l\'administrateur B ne voit que ses effectifs', async () => {
+        const a = (await api('GET', '/api/stats/home', { token: tokens.adminA })).json.data;
+        const b = (await api('GET', '/api/stats/home', { token: tokens.adminB })).json.data;
+        assert.notEqual(a.metrics.students, b.metrics.students);
+        // B ne compte QUE ses propres élèves : le total doit égaler le compte réel en base pour B.
+        const realB = Number((await pool.query(
+          'SELECT count(*) AS n FROM students WHERE tenant_id = $1 AND deleted_at IS NULL', [TB])).rows[0].n);
+        assert.equal(b.metrics.students, realB, 'B ne doit compter que ses propres élèves');
+        assert.ok(!JSON.stringify(b).includes('Fatou'));
+        assert.ok(!JSON.stringify(b).includes('HOME-A1'));
+      });
+
+      it('enseignant : profil « teacher », classes limitées aux SIENNES', async () => {
+        const r = await api('GET', '/api/stats/home', { token: tokens.teacherA });
+        assert.equal(r.status, 200, r.text);
+        const d = r.json.data;
+        assert.equal(d.profile, 'teacher');
+        assert.equal(d.my_classes.length, 1);
+        assert.equal(d.my_classes[0].name, 'CM2-A');
+        const classesTile = d.tiles.find((t) => t.key === 'classes');
+        assert.equal(classesTile.value, 1);
+        // Les notes affichées ne concernent que ses classes.
+        const grades = d.sections.find((s) => s.key === 'grades');
+        if (grades) assert.ok(grades.items.every((g) => !String(g.meta).includes('Awa')));
+      });
+
+      it('comptable : profil « accountant » avec encaissements et impayés', async () => {
+        const r = await api('GET', '/api/stats/home', { token: tokens.accountantA });
+        assert.equal(r.status, 200, r.text);
+        const d = r.json.data;
+        assert.equal(d.profile, 'accountant');
+        const keys = d.tiles.map((t) => t.key);
+        assert.ok(keys.includes('collected'));
+        assert.ok(keys.includes('outstanding'));
+        assert.ok(d.tiles.every((t) => t.key !== 'teachers'), 'le comptable ne voit pas les effectifs enseignants');
+      });
+
+      it('utilisateur simple : profil « user », sans bloc financier', async () => {
+        const r = await api('GET', '/api/stats/home', { token: tokens.userA });
+        assert.equal(r.status, 200, r.text);
+        assert.equal(r.json.data.profile, 'user');
+        assert.equal(r.json.data.metrics.payments, null, 'paiements masqués par la matrice de permissions');
+      });
+
+      it('superadmin : agrégats de plateforme, et AUCUNE donnée d\'établissement', async () => {
+        const p = await api('GET', '/api/platform/stats/home', { token: tokens.root });
+        assert.equal(p.status, 200, p.text);
+        assert.equal(p.json.data.profile, 'superadmin');
+        assert.equal(p.json.data.scope, 'platform');
+        assert.ok(p.json.data.tiles.find((t) => t.key === 'tenants').value >= 3);
+        assert.ok(!JSON.stringify(p.json.data).includes('Fatou'));
+        // La route d'établissement reste fermée au superadmin.
+        assert.equal((await api('GET', '/api/stats/home', { token: tokens.root })).status, 403);
+        // Et un administrateur n'atteint pas la route plateforme.
+        assert.equal((await api('GET', '/api/platform/stats/home', { token: tokens.adminA })).status, 403);
+      });
+
+      it('parent : bascule entre ses enfants, refus 404 pour l\'enfant d\'un autre', async () => {
+        const r = await api('GET', '/api/stats/home', { token: parentToken });
+        assert.equal(r.status, 200, r.text);
+        const d = r.json.data;
+        assert.equal(d.profile, 'parent');
+        assert.equal(d.children.length, 2, 'les deux enfants du responsable');
+        assert.ok(d.child_id);
+        assert.ok(d.tiles.find((t) => t.key === 'attendance'));
+
+        // Bascule explicite vers le second enfant.
+        const other = d.children.find((k) => k.id !== d.child_id);
+        const sw = await api('GET', `/api/stats/home?child_id=${other.id}`, { token: parentToken });
+        assert.equal(sw.status, 200, sw.text);
+        assert.equal(sw.json.data.child_id, other.id);
+        assert.match(sw.json.data.headline, new RegExp(other.first_name));
+
+        // Enfant d'un autre établissement : 404, jamais 403 révélateur.
+        assert.equal((await api('GET', `/api/stats/home?child_id=${studentB1}`, { token: parentToken })).status, 404);
+        // Identifiant malformé : 404 également (pas de 500).
+        assert.equal((await api('GET', '/api/stats/home?child_id=pas-un-uuid', { token: parentToken })).status, 404);
+      });
+
+      it('parent : le portail reste cloisonné (aucune route métier)', async () => {
+        assert.equal((await api('GET', '/api/students', { token: parentToken })).status, 403);
+        assert.equal((await api('GET', '/api/payments', { token: parentToken })).status, 403);
+        assert.equal((await api('GET', '/api/portal/children', { token: parentToken })).status, 200);
+      });
+
+      it('devoirs : les leçons des cours LMS publiés alimentent le bloc', async () => {
+        const r = await api('GET', '/api/stats/home', { token: tokens.adminA });
+        const hw = r.json.data.sections.find((s) => s.key === 'homework');
+        assert.ok(hw, 'le bloc « Devoirs et travaux » doit être présent');
+        assert.ok(hw.items.some((i) => i.title === 'Exercices 1 à 5'));
+        assert.ok(hw.items.every((i) => !String(i.meta).includes('Awa')));
+      });
+
+      it('non-régression : /api/stats/dashboard reste inchangé et accessible', async () => {
+        const r = await api('GET', '/api/stats/dashboard', { token: tokens.adminA });
+        assert.equal(r.status, 200, r.text);
+        assert.ok(typeof r.json.data.students === 'number', 'la forme historique est conservée');
+        assert.equal(typeof r.json.data.attendance_rate !== 'undefined', true);
+        // Toujours interdit au superadmin.
+        assert.equal((await api('GET', '/api/stats/dashboard', { token: tokens.root })).status, 403);
+      });
+
+      it('non-régression : les routes existantes répondent toujours', async () => {
+        for (const url of ['/api/students', '/api/classes', '/api/teachers', '/api/grades', '/api/attendances', '/api/events', '/api/lms/courses']) {
+          const r = await api('GET', url, { token: tokens.adminA });
+          assert.equal(r.status, 200, `${url} → ${r.status} ${r.text.slice(0, 120)}`);
+        }
+      });
+    });
   });
 }

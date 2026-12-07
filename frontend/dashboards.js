@@ -59,22 +59,38 @@
         ${date}${value}
       </li>`;
     }).join('');
-    return `<section class="ds-card"><div class="ds-card-head"><h3 class="ds-h3">${esc(s.title)}</h3></div>
+    return `<section class="ds-card" data-ds-section="${esc(s.key)}"><div class="ds-card-head"><h3 class="ds-h3">${esc(s.title)}</h3></div>
       <ul style="margin:0;padding:0;list-style:none">${rows}</ul></section>`;
   }
 
+  // Bascule multi-enfants enrichie : avatar à initiales, nom, classe et matricule.
+  // Un seul enfant → carte d'identité simple, sans bouton inutile.
   function childSwitcher(d) {
     if (!d.children || d.children.length < 1) return '';
-    return `<div class="ds-card" style="display:flex;flex-wrap:wrap;align-items:center;gap:.75rem">
-      <span class="ds-kicker" style="margin:0">Enfant</span>
-      <div style="display:flex;flex-wrap:wrap;gap:.5rem">
-        ${d.children.map((k) => `<button type="button" class="ds-btn ds-btn-sm ${k.id === d.child_id ? 'ds-btn-primary' : 'ds-btn-light'}"
-          data-ds-child="${esc(k.id)}">${esc(k.first_name)} ${esc(k.last_name)}${k.class_name ? ` · ${esc(k.class_name)}` : ''}</button>`).join('')}
+    const initials = (k) => `${(k.first_name || '?')[0] || ''}${(k.last_name || '')[0] || ''}`.toUpperCase();
+    const card = (k) => {
+      const active = k.id === d.child_id;
+      return `<button type="button" class="ds-child ${active ? 'is-active' : ''}" data-ds-child="${esc(k.id)}"
+          aria-pressed="${active ? 'true' : 'false'}" title="${esc(k.first_name)} ${esc(k.last_name)}">
+        <span class="ds-child-avatar">${esc(initials(k))}</span>
+        <span class="ds-child-body">
+          <span class="ds-child-name">${esc(k.first_name)} ${esc(k.last_name)}</span>
+          <span class="ds-child-meta">${esc(k.class_name || 'Sans classe')}${k.matricule ? ` · ${esc(k.matricule)}` : ''}</span>
+        </span>
+        ${active ? '<i class="fa-solid fa-circle-check ds-child-check" aria-hidden="true"></i>' : ''}
+      </button>`;
+    };
+    return `<section class="ds-card ds-childbar">
+      <div class="ds-childbar-head">
+        <span class="ds-kicker" style="margin:0">${d.children.length > 1 ? 'Mes enfants' : 'Mon enfant'}</span>
+        <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-ds-portal>
+          <i class="fa-solid fa-folder-open"></i> Dossier complet
+        </button>
       </div>
-      <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-ds-portal style="margin-left:auto">
-        <i class="fa-solid fa-folder-open"></i> Dossier complet
-      </button>
-    </div>`;
+      <div class="ds-childlist" role="group" aria-label="Choisir un enfant">
+        ${d.children.map(card).join('')}
+      </div>
+    </section>`;
   }
 
   function quickActions(d) {

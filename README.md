@@ -1,7 +1,17 @@
 # SCHOOL MANAGER PRO
 ERP scolaire multi-établissements (Node.js, Express, PostgreSQL, interface web installable PWA).
 
-**Version 2.26.0** — voir `docs/CHANGELOG.md`. Suivi des corrections : `docs/AUDIT_SUIVI.md`. Feuille de route : `docs/ROADMAP_SUIVI.md`.
+**Version 2.27.0** — voir `docs/CHANGELOG.md`. Suivi des corrections : `docs/AUDIT_SUIVI.md`. Feuille de route : `docs/ROADMAP_SUIVI.md`.
+
+## Refonte 2026-12 (identité visuelle et tableaux de bord)
+
+- **Design system centralisé** : `frontend/styles/design-system.css` (jetons, composants, thème clair/sombre) et `frontend/styles/refonte-extras.css`.
+- **Navigation mobile** : barre fixe à cinq onglets (Accueil, Calendrier, Élèves, Messagerie, Plus) ; le bouton « Plus » ouvre un menu catégorisé avec recherche interne. **Aucun menu hamburger sur téléphone.**
+- **Navigation Web** : menu latéral repliable, en-tête (recherche, notifications, profil), bannière, cartes, pied de page.
+- **Tableaux de bord par profil** : `GET /api/stats/home` (admin, gérant, enseignant, comptable, personnel, utilisateur, parent avec bascule entre enfants) et `GET /api/platform/stats/home` (superadmin). Toutes les données sont filtrées côté serveur par établissement et par la matrice de permissions.
+- Le tableau de bord historique (`/api/stats/dashboard`) est **conservé** et reste le repli automatique.
+
+Documentation : `docs/REFONTE-2026-12_AUDIT.md`, `docs/REFONTE_2026-12_MATRICE.md`, `docs/REFONTE_2026-12_CONCEPTION.md`, `docs/REFONTE-2026-12-RAPPORT.md`.
 
 ## Démarrage rapide (Windows, macOS, Linux)
 Prérequis : Node.js 18+, PostgreSQL 13+.

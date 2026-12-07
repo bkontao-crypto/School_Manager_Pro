@@ -175,6 +175,25 @@ async function nextLessons(tenantId, classIds, dayOfWeek, limit = 5) {
   return r.rows;
 }
 
+// Devoirs / travaux à faire : leçons des cours LMS PUBLIÉS rattachés à une classe.
+// Aucune table « devoirs » n'existe dans le schéma : la source réelle et unique est
+// lms_lessons + lms_courses (status = 'publie'). On n'invente donc rien.
+async function homeworkBlock(tenantId, classIds, limit = 5) {
+  if (!classIds.length) return [];
+  const r = await db.query(
+    `SELECT l.id, l.title, l.position, l.resource_url, l.created_at,
+            c.title AS course_title, c.id AS course_id, cl.name AS class_name
+       FROM lms_lessons l
+       JOIN lms_courses c ON c.id = l.course_id AND c.tenant_id = l.tenant_id
+       LEFT JOIN classes cl ON cl.id = c.class_id AND cl.tenant_id = c.tenant_id
+      WHERE l.tenant_id = $1 AND c.status = 'publie' AND c.class_id = ANY($2::uuid[])
+      ORDER BY l.created_at DESC, l.position
+      LIMIT $3`,
+    [tenantId, classIds, limit]
+  );
+  return r.rows;
+}
+
 // Notes récentes d'un ensemble d'élèves (enseignant / parent).
 async function recentGrades(tenantId, studentIds, limit = 5) {
   if (!studentIds.length) return [];
@@ -239,7 +258,7 @@ router.get('/home', wrap(async (req, res) => {
       [t, ids]
     );
     const klass = kids.rows.find((k) => k.id === childId) || kids.rows[0];
-    const [att, grades, pay, lessons] = await Promise.all([
+    const [att, grades, pay, lessons, homework] = await Promise.all([
       db.query(
         `SELECT count(*) AS total, count(*) FILTER (WHERE status IN ('present', 'late')) AS present,
                 count(*) FILTER (WHERE status = 'absent') AS absent
@@ -256,7 +275,8 @@ router.get('/home', wrap(async (req, res) => {
           WHERE i.tenant_id = $1 AND i.student_id = $2 AND i.status = 'emise'`,
         [t, childId]
       ),
-      klass.class_id ? nextLessons(t, [klass.class_id], isoDay(new Date()), 4) : Promise.resolve([])
+      klass.class_id ? nextLessons(t, [klass.class_id], isoDay(new Date()), 4) : Promise.resolve([]),
+      klass.class_id ? homeworkBlock(t, [klass.class_id], 5) : Promise.resolve([])
     ]);
     const total = Number(att.rows[0].total);
     const inv = Number(pay.rows[0].invoiced);
@@ -276,6 +296,9 @@ router.get('/home', wrap(async (req, res) => {
         sections: [
           { key: 'lessons', title: 'Prochains cours', items: lessons.map((l) => ({
             title: l.subject, meta: `${l.class_name} · ${hhmm(l.start_time)}–${hhmm(l.end_time)}`, extra: l.room || '', day: l.day_of_week
+          })) },
+          { key: 'homework', title: 'Devoirs et travaux', items: homework.map((h) => ({
+            title: h.title, meta: `${h.course_title}${h.class_name ? ` · ${h.class_name}` : ''}`, date: h.created_at
           })) },
           { key: 'grades', title: 'Dernières notes', items: grades.map((g) => ({
             title: g.subject, meta: g.evaluation_type || 'Évaluation', value: g.score, date: g.date
@@ -312,6 +335,16 @@ router.get('/home', wrap(async (req, res) => {
   let lessons = [];
   if (role === 'teacher') {
     lessons = await nextLessons(t, myClasses.map((c) => c.id), day, 5);
+  }
+
+  // Devoirs : leçons des cours LMS publiés des classes concernées.
+  // Enseignant → ses classes ; administrateur/gérant → toutes les classes de l'établissement.
+  let homework = [];
+  if (perms.reports === 'read' || perms.reports === 'write' || role === 'teacher' || role === 'admin') {
+    const hwClasses = role === 'teacher'
+      ? myClasses.map((c) => c.id)
+      : (await db.query('SELECT id FROM classes WHERE tenant_id = $1 ORDER BY name LIMIT 200', [t])).rows.map((c) => c.id);
+    homework = await homeworkBlock(t, hwClasses, 5);
   }
 
   // Notes récentes : enseignant → ses élèves, sinon les dernières de l'établissement si autorisé.
@@ -409,6 +442,9 @@ router.get('/home', wrap(async (req, res) => {
       my_classes: myClasses,
       sections: [
         { key: 'lessons', title: 'Prochains cours', items: lessons },
+        { key: 'homework', title: 'Devoirs et travaux', items: homework.map((h) => ({
+          title: h.title, meta: `${h.course_title}${h.class_name ? ` · ${h.class_name}` : ''}`, date: h.created_at
+        })) },
         { key: 'events', title: 'Prochains événements', items: sched.events },
         { key: 'grades', title: 'Dernières notes', items: grades.map((g) => ({
           title: g.subject, meta: `${g.student_name} · ${g.evaluation_type || 'Évaluation'}`, value: g.score, date: g.date, status: g.status

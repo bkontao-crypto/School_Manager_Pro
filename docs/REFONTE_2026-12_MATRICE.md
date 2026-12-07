@@ -218,3 +218,33 @@ Colonnes : **Module** · **Profils concernés** · **Permissions** · **État r�
 2. Une ligne **E** ne devient **A** qu'après un test réussi, jamais sur déclaration.
 3. Aucune ligne **A** ou **D** ne peut être supprimée : elle peut être déplacée, regroupée ou modernisée.
 4. Toute nouvelle fonctionnalité demandée hors maquettes s'ajoute en **C** avec sa justification.
+
+---
+
+## 8. Mise à jour après réalisation (2026-12-07)
+
+Les lignes ci-dessous ont changé de statut **sur preuve d'exécution** (tests ou captures), conformément à la règle 2.
+
+| Ligne d'origine | Classe avant | Classe après | Preuve |
+|---|---|---|---|
+| Tableau de bord unique pour tous les profils | A02 | **A02 + C (réalisé)** | `GET /api/stats/home` testé pour 7 profils (`probe-home.js`, 11 tests d'intégration) |
+| Tableau de bord superadmin (agrégats plateforme) | C | **Réalisé** | `GET /api/platform/stats/home` + test dédié |
+| Bascule multi-enfants (parent) | C | **Réalisé** | test « parent : bascule entre ses enfants » + `parent-mobile.png` |
+| Bloc « Devoirs » | C | **Réalisé** | `homework:2` sur 4 profils + test dédié |
+| Barre mobile 5 onglets | C | **Réalisé** | `recette.json` : `onglets=5`, `barre=true` |
+| Menu « Plus » catégorisé + recherche | C | **Réalisé** | `shell.js` + captures |
+| Suppression du hamburger mobile | C | **Réalisé** | `hamburger=false` en mobile sur 7 profils |
+| Design system centralisé | C | **Réalisé** | `design-system.css` + 14 captures |
+| Tableaux de bord des rôles personnalisés | C | **Reste ouvert (E)** | non implémenté — retombe sur le profil `admin` |
+| Tests navigateur (scénarios cliqués) | E | **Reste ouvert (E)** | recette par captures, pas par scénarios |
+
+**Nouvelles lignes ajoutées :**
+
+| # | Module | Profils | Permissions | État réel | Interface | Action |
+|---|---|---|---|---|---|---|
+| C26 | Bloc « Devoirs et travaux » (leçons LMS publiées) | admin, gérant, enseignant, comptable, parent | `reports` ou rôle teacher/admin | Testé (170/170) | Web + mobile | Étendre à `staff`/`user` si la matrice l'autorise |
+| C27 | Bascule multi-enfants enrichie (avatar, classe, matricule) | parent | portail parent | Testé + capture | Web + mobile | — |
+| E16 | Tableau de bord des rôles personnalisés (`custom_roles`) | rôles personnalisés | selon rôle | Non implémenté | — | Concevoir un profil dérivé de la matrice de permissions |
+| E17 | Tests navigateur automatisés | — | — | Absents | — | Ajouter Playwright sur les 5 onglets et la bascule parent |
+
+**Décompte après mise à jour :** A 56 · B 20 · C 25 (dont **8 réalisés**) · D 33 · E 15 (+2 nouvelles) · **Total 151 lignes**.

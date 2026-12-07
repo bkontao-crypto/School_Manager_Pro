@@ -76,6 +76,120 @@
     "file": "docs/captures/teacher-desktop.png"
   },
   {
+    "prof": "accountant",
+    "vp": "mobile",
+    "user": "accountant",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": true,
+    "hamburger": false,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Mon espace comptable</h1>\n        <p class=\"ds-banner-sub\">Encaissements, impayés et éché",
+    "file": "docs/captures/accountant-mobile.png"
+  },
+  {
+    "prof": "accountant",
+    "vp": "desktop",
+    "user": "accountant",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": false,
+    "hamburger": true,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Mon espace comptable</h1>\n        <p class=\"ds-banner-sub\">Encaissements, impayés et éché",
+    "file": "docs/captures/accountant-desktop.png"
+  },
+  {
+    "prof": "staff",
+    "vp": "mobile",
+    "user": "staff",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": true,
+    "hamburger": false,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Mon espace personnel</h1>\n        <p class=\"ds-banner-sub\">Une école connectée, une éduca",
+    "file": "docs/captures/staff-mobile.png"
+  },
+  {
+    "prof": "staff",
+    "vp": "desktop",
+    "user": "staff",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": false,
+    "hamburger": true,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Mon espace personnel</h1>\n        <p class=\"ds-banner-sub\">Une école connectée, une éduca",
+    "file": "docs/captures/staff-desktop.png"
+  },
+  {
+    "prof": "user",
+    "vp": "mobile",
+    "user": "user",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": true,
+    "hamburger": false,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Pilotage de l’établissement</h1>\n        <p class=\"ds-banner-sub\">Une école connectée, un",
+    "file": "docs/captures/user-mobile.png"
+  },
+  {
+    "prof": "user",
+    "vp": "desktop",
+    "user": "user",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": false,
+    "hamburger": true,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Pilotage de l’établissement</h1>\n        <p class=\"ds-banner-sub\">Une école connectée, un",
+    "file": "docs/captures/user-desktop.png"
+  },
+  {
     "prof": "parent",
     "vp": "mobile",
     "user": "parent",
@@ -112,5 +226,43 @@
     "err": null,
     "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Espace de Ibrahim Coulibaly</h1>\n        <p class=\"ds-banner-sub\">Suivi de la scolarité d",
     "file": "docs/captures/parent-desktop.png"
+  },
+  {
+    "prof": "superadmin",
+    "vp": "mobile",
+    "user": "superadmin",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": true,
+    "hamburger": false,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Pilotage de la plateforme</h1>\n        <p class=\"ds-banner-sub\">Établissements, licences ",
+    "file": "docs/captures/superadmin-mobile.png"
+  },
+  {
+    "prof": "superadmin",
+    "vp": "desktop",
+    "user": "superadmin",
+    "tabs": 5,
+    "home": true,
+    "homeChildren": 4,
+    "tabbarVisible": false,
+    "hamburger": true,
+    "title": "SCHOOL MANAGER PRO - Tableau de bord",
+    "dash": {
+      "loading": false,
+      "failed": false,
+      "has": true
+    },
+    "err": null,
+    "html": "\n      <section class=\"ds-banner\">\n        <h1 class=\"ds-banner-title\">Pilotage de la plateforme</h1>\n        <p class=\"ds-banner-sub\">Établissements, licences ",
+    "file": "docs/captures/superadmin-desktop.png"
   }
 ]
