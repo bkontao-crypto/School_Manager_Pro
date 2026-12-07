@@ -56,19 +56,24 @@ router.post('/', requireRole('admin'), wrap(async (req, res) => {
 router.post('/:id/members', requireRole('admin'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
   await assertGroupAccess(req, req.params.id);
+  // Seul le créateur du groupe peut y rattacher un établissement (jamais un admin tiers).
+  const owner = await db.query('SELECT owner_user_id FROM school_groups WHERE id = $1', [req.params.id]);
+  if (!owner.rows.length || owner.rows[0].owner_user_id !== req.user.id) {
+    throw new HttpError(403, 'Seul le créateur du groupe peut y rattacher un établissement.');
+  }
   const { values, errors } = validate(req.body, {
-    tenant_id: { type: 'uuid', required: true },
+    target_tenant_id: { type: 'uuid', required: true },
     role: { type: 'enum', values: ['siege', 'membre'], default: 'membre' }
   });
   if (errors.length) return invalid(res, errors);
-  const t = await db.query('SELECT 1 FROM tenants WHERE id = $1', [values.tenant_id]);
+  const t = await db.query('SELECT 1 FROM tenants WHERE id = $1', [values.target_tenant_id]);
   if (!t.rows.length) throw new HttpError(422, 'Établissement introuvable.');
   await db.query(
     `INSERT INTO school_group_members (group_id, tenant_id, role) VALUES ($1, $2, $3)
      ON CONFLICT (group_id, tenant_id) DO UPDATE SET role = EXCLUDED.role`,
-    [req.params.id, values.tenant_id, values.role]);
-  await audit(req, { action: 'school_group.member.add', entity: 'school_group', entityId: req.params.id, details: { tenant_id: values.tenant_id } });
-  res.status(201).json({ data: { group_id: req.params.id, tenant_id: values.tenant_id, role: values.role } });
+    [req.params.id, values.target_tenant_id, values.role]);
+  await audit(req, { action: 'school_group.member.add', entity: 'school_group', entityId: req.params.id, details: { tenant_id: values.target_tenant_id } });
+  res.status(201).json({ data: { group_id: req.params.id, tenant_id: values.target_tenant_id, role: values.role } });
 }));
 
 // Consolidation : agrégats par établissement du groupe (aucune donnée nominative).

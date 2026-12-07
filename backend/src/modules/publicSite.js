@@ -77,6 +77,10 @@ router.get('/', wrap(async (req, res) => {
 }));
 
 router.put('/', requireRole('admin'), wrap(async (req, res) => {
+  // La photo du site (logo de la vitrine) est réservée au superadmin : un admin local ne peut pas la changer.
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, 'logo_url') && req.user.role !== 'superadmin') {
+    throw new HttpError(403, 'La photo du site est réservée au super administrateur.');
+  }
   const { values, errors } = validate(req.body, {
     slug: { type: 'string', required: true, max: 80, pattern: /^[a-z0-9-]{2,80}$/, patternMessage: 'Minuscules, chiffres et - uniquement' },
     headline: { type: 'string', max: 200, nullable: true },
@@ -89,6 +93,11 @@ router.put('/', requireRole('admin'), wrap(async (req, res) => {
     published: { type: 'boolean' }
   });
   if (errors.length) return invalid(res, errors);
+  // Le logo n'est jamais effacé par une simple mise à jour de la vitrine : on conserve la valeur en base.
+  const current = (await db.query('SELECT logo_url FROM public_site_settings WHERE tenant_id = $1', [req.tenantId])).rows[0];
+  const logoUrl = Object.prototype.hasOwnProperty.call(req.body || {}, 'logo_url')
+    ? (values.logo_url || null)
+    : (current ? current.logo_url : null);
   const r = await db.query(
     `INSERT INTO public_site_settings (tenant_id, slug, headline, about, address, phone, email, logo_url, theme_color, published, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
@@ -97,7 +106,7 @@ router.put('/', requireRole('admin'), wrap(async (req, res) => {
        theme_color = EXCLUDED.theme_color, published = EXCLUDED.published, updated_at = now()
      RETURNING slug, published, updated_at`,
     [req.tenantId, values.slug, values.headline || null, values.about || null, values.address || null,
-      values.phone || null, values.email || null, values.logo_url || null, values.theme_color || '#1d4ed8', values.published === true]);
+      values.phone || null, values.email || null, logoUrl, values.theme_color || '#1d4ed8', values.published === true]);
   await audit(req, { action: 'public_site.update', entity: 'public_site_settings', details: { slug: values.slug, published: values.published === true } });
   res.json({ data: r.rows[0] });
 }));

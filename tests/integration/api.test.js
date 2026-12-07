@@ -236,13 +236,20 @@ if (!TEST_URL) {
         studentB = (await api('POST', '/api/students', { token: tokens.adminB, body: { matricule: 'ISO-B', first_name: 'Bakary', last_name: 'Bravo' } })).json.data.id;
       });
 
-      it('chaque établissement ne voit que ses élèves, même avec un en-tête x-tenant-id ou ?tenant_id', async () => {
+      it('chaque établissement ne voit que ses élèves ; désigner un autre établissement est refusé', async () => {
+        // Un en-tête x-tenant-id étranger est refusé explicitement (jamais silencieusement ignoré).
         const a = await api('GET', '/api/students?limit=200', { token: tokens.adminA, headers: { 'x-tenant-id': TB } });
-        assert.equal(a.status, 200);
-        assert.ok(a.json.data.some((s) => s.matricule === 'ISO-A'));
-        assert.ok(!a.json.data.some((s) => s.matricule === 'ISO-B'));
+        assert.equal(a.status, 403);
+        assert.equal(a.json.code, 'foreign_tenant');
+        // Avec un ?tenant_id étranger, même refus.
         const viaQuery = await api('GET', `/api/students?tenant_id=${TB}&limit=200`, { token: tokens.adminA });
-        assert.ok(!viaQuery.json.data.some((s) => s.matricule === 'ISO-B'));
+        assert.equal(viaQuery.status, 403);
+        assert.equal(viaQuery.json.code, 'foreign_tenant');
+        // Sans désignation, chacun ne voit que ses propres élèves.
+        const own = await api('GET', '/api/students?limit=200', { token: tokens.adminA });
+        assert.equal(own.status, 200);
+        assert.ok(own.json.data.some((s) => s.matricule === 'ISO-A'));
+        assert.ok(!own.json.data.some((s) => s.matricule === 'ISO-B'));
         const b = await api('GET', '/api/students?limit=200', { token: tokens.adminB });
         assert.ok(b.json.data.some((s) => s.matricule === 'ISO-B'));
         assert.ok(!b.json.data.some((s) => s.matricule === 'ISO-A'));
@@ -1072,18 +1079,32 @@ if (!TEST_URL) {
         assert.equal((await api('GET', '/api/identity')).json.data.has_logo, true);
       });
 
-      it('établissement : hérite de la plateforme, peut surcharger, isolation entre écoles', async () => {
+      it('établissement : LECTURE seule du nom et du logo du site, modifiables par le superadmin uniquement', async () => {
         const eff = (await api('GET', '/api/settings/identity', { token: tokens.adminA })).json.data;
         assert.equal(eff.effective.app_name, 'EduMali');
         assert.equal(eff.effective.source, 'platform');
         assert.equal(eff.effective.logo_source, 'platform');
-        assert.equal((await bin('/api/settings/identity/logo', tokens.adminA)).status, 200); // logo hérité
+        assert.equal((await bin('/api/settings/identity/logo', tokens.adminA)).status, 200); // logo hérité, lisible
+        // Lecture : tous les rôles de l'établissement
+        assert.equal((await api('GET', '/api/settings/identity', { token: tokens.userA })).status, 200);
+        // Écriture du NOM du site : refusée à tout admin local, réservée au superadmin.
+        const denyText = await api('PUT', '/api/settings/identity/text', { token: tokens.adminA, body: { app_name: 'École Les Étoiles', slogan: 'Réussir ensemble' } });
+        assert.equal(denyText.status, 403);
+        assert.equal(denyText.json.code, 'superadmin_only');
         assert.equal((await api('PUT', '/api/settings/identity/text', { token: tokens.userA, body: { app_name: 'Hack' } })).status, 403);
-        assert.equal((await api('PUT', '/api/settings/identity/text', { token: tokens.adminA, body: { app_name: 'École Les Étoiles', slogan: 'Réussir ensemble' } })).status, 200);
+        // Écriture de la PHOTO du site : refusée à tout admin local.
         const own = png(512, 512);
-        assert.equal((await putLogo('/api/settings/identity/logo', tokens.adminA, png(300, 200))).status, 400);
+        assert.equal((await putLogo('/api/settings/identity/logo', tokens.adminA, own)).status, 403);
         assert.equal((await putLogo('/api/settings/identity/logo', tokens.teacherA, own)).status, 403);
-        assert.equal((await putLogo('/api/settings/identity/logo', tokens.adminA, own)).status, 200);
+        assert.equal((await api('DELETE', '/api/settings/identity/logo', { token: tokens.adminA })).status, 403);
+        assert.equal((await api('DELETE', '/api/settings/identity', { token: tokens.adminA })).status, 403);
+        // Le nom effectif de l'établissement reste inchangé après les tentatives.
+        assert.equal((await api('GET', '/api/settings/identity', { token: tokens.adminA })).json.data.effective.app_name, 'EduMali');
+        // Le superadmin, lui, modifie nom et logo du site de cet établissement.
+        const PT = `/api/platform/tenants/${TA}/identity`;
+        assert.equal((await api('PUT', `${PT}/text`, { token: tokens.root, body: { app_name: 'École Les Étoiles', slogan: 'Réussir ensemble' } })).status, 200);
+        assert.equal((await putLogo(`${PT}/logo`, tokens.root, png(300, 200))).status, 400); // format carré exigé
+        assert.equal((await putLogo(`${PT}/logo`, tokens.root, own)).status, 200);
         const a = (await api('GET', '/api/settings/identity', { token: tokens.userA })).json.data.effective; // lecture : tous les rôles
         assert.equal(a.app_name, 'École Les Étoiles');
         assert.equal(a.logo_source, 'tenant');
@@ -1093,11 +1114,11 @@ if (!TEST_URL) {
         assert.equal(b.app_name, 'EduMali');
         assert.equal(b.source, 'platform');
         assert.equal((await api('GET', '/api/settings/identity', { token: tokens.root })).status, 403);
-        // retrait du logo de l'école -> retour au logo de la plateforme ; réinitialisation complète
-        assert.equal((await api('DELETE', '/api/settings/identity/logo', { token: tokens.adminA })).status, 200);
+        // Retrait du logo de l'établissement par le superadmin -> retour au logo de la plateforme
+        assert.equal((await api('DELETE', `${PT}/logo`, { token: tokens.root })).status, 200);
         assert.equal((await api('GET', '/api/settings/identity', { token: tokens.adminA })).json.data.effective.logo_source, 'platform');
-        assert.equal((await api('DELETE', '/api/settings/identity', { token: tokens.userA })).status, 403);
-        assert.equal((await api('DELETE', '/api/settings/identity', { token: tokens.adminA })).status, 200);
+        // Réinitialisation complète, par le superadmin seulement
+        assert.equal((await api('DELETE', PT, { token: tokens.root })).status, 200);
         assert.equal((await api('GET', '/api/settings/identity', { token: tokens.adminA })).json.data.effective.app_name, 'EduMali');
         // nettoyage de la plateforme
         assert.equal((await api('DELETE', '/api/platform/identity', { token: tokens.root })).status, 200);
@@ -2044,7 +2065,9 @@ if (!TEST_URL) {
       });
 
       it('logo PNG valide : bulletin avec image intégrée', async () => {
-        assert.equal((await api('PUT', '/api/settings/identity/logo', { token: tokens.adminA, raw: realPng(128, 128), headers: { 'Content-Type': 'image/png' } })).status, 200);
+        assert.equal((await api('PUT', '/api/settings/identity/logo', { token: tokens.adminA, raw: realPng(128, 128), headers: { 'Content-Type': 'image/png' } })).status, 403);
+        // La photo du site est posée par le superadmin (route plateforme).
+        assert.equal((await api('PUT', `/api/platform/tenants/${TA}/identity/logo`, { token: tokens.root, raw: realPng(128, 128), headers: { 'Content-Type': 'image/png' } })).status, 200);
         const r = await bulletin();
         assert.equal(r.status, 200); assert.ok(r.txt.includes('/Subtype /Image'));
       });
@@ -2056,8 +2079,11 @@ if (!TEST_URL) {
       });
 
       it('suppression du logo : retour au bulletin sans image', async () => {
-        assert.equal((await api('PUT', '/api/settings/identity/logo', { token: tokens.adminA, raw: realPng(128, 128), headers: { 'Content-Type': 'image/png' } })).status, 200);
-        assert.equal((await api('DELETE', '/api/settings/identity/logo', { token: tokens.adminA })).status, 200);
+        assert.equal((await api('PUT', '/api/settings/identity/logo', { token: tokens.adminA, raw: realPng(128, 128), headers: { 'Content-Type': 'image/png' } })).status, 403);
+        assert.equal((await api('DELETE', '/api/settings/identity/logo', { token: tokens.adminA })).status, 403);
+        // Seul le superadmin retire la photo du site.
+        assert.equal((await api('PUT', `/api/platform/tenants/${TA}/identity/logo`, { token: tokens.root, raw: realPng(128, 128), headers: { 'Content-Type': 'image/png' } })).status, 200);
+        assert.equal((await api('DELETE', `/api/platform/tenants/${TA}/identity/logo`, { token: tokens.root })).status, 200);
         const r = await bulletin();
         assert.equal(r.status, 200); assert.ok(!r.txt.includes('/Subtype /Image'));
       });
@@ -2991,7 +3017,7 @@ if (!TEST_URL) {
         const g = await api('POST', '/api/groups', { token: tokens.adminA, body: { name: 'Groupe Sud', code: 'SUD' } });
         assert.equal(g.status, 201, g.text);
         assert.equal((await api('POST', `/api/groups/${g.json.data.id}/members`, {
-          token: tokens.adminA, body: { tenant_id: TB }
+          token: tokens.adminA, body: { target_tenant_id: TB, role: 'membre' }
         })).status, 201);
         const ov = await api('GET', `/api/groups/${g.json.data.id}/overview`, { token: tokens.adminA });
         assert.equal(ov.status, 200);
@@ -3097,6 +3123,57 @@ if (!TEST_URL) {
         assert.match(pre.json.data.reference, /^PRE-/);
         // Vitrine non publiée : invisible.
         assert.equal((await api('GET', '/api/public/site/inexistante')).status, 404);
+      });
+
+      it('la photo du site (logo de la vitrine) est refusée à un admin local, jamais effacée par une mise à jour', async () => {
+        // Le superadmin pose la photo du site.
+        assert.equal((await api('PUT', '/api/public-site', {
+          token: tokens.root, body: { slug: 'ecole-a', logo_url: 'https://exemple.test/logo.png' }
+        })).status, 403); // le superadmin n'a pas d'établissement : il passe par /api/platform
+        const PT = `/api/platform/tenants/${TA}/identity`;
+        assert.equal((await api('PUT', `${PT}/text`, { token: tokens.root, body: { app_name: 'Les Étoiles' } })).status, 200);
+        // Un admin local ne peut pas poser ni changer la photo du site.
+        const denied = await api('PUT', '/api/public-site', {
+          token: tokens.adminA, body: { slug: 'ecole-a', headline: 'Bienvenue', logo_url: 'https://exemple.test/pirate.png', published: true }
+        });
+        assert.equal(denied.status, 403, denied.text);
+        // Même une tentative d'effacement (logo_url: null) est refusée.
+        assert.equal((await api('PUT', '/api/public-site', {
+          token: tokens.adminA, body: { slug: 'ecole-a', logo_url: null }
+        })).status, 403);
+        // Les autres champs de la vitrine restent modifiables par l'admin local, sans toucher au logo.
+        assert.equal((await api('PUT', '/api/public-site', {
+          token: tokens.adminA, body: { slug: 'ecole-a', headline: 'Bienvenue chez nous', published: true }
+        })).status, 200);
+        assert.equal((await api('GET', '/api/public/site/ecole-a')).json.data.headline, 'Bienvenue chez nous');
+      });
+
+      it('cloisonnement : un admin local ne lit ni ne modifie un autre établissement', async () => {
+        // Son propre établissement : lecture et modification de la fiche autorisées.
+        assert.equal((await api('GET', '/api/settings', { token: tokens.adminA })).status, 200);
+        const before = (await api('GET', '/api/settings', { token: tokens.adminA })).json.data.name;
+        assert.equal((await api('PUT', '/api/settings', { token: tokens.adminA, body: { name: 'École A (nouveau nom)' } })).status, 200);
+        // Désigner un autre établissement dans l'en-tête, la requête ou le corps : refusé.
+        const foreign = [
+          api('GET', '/api/settings', { token: tokens.adminA, headers: { 'x-tenant-id': TB } }),
+          api('GET', '/api/settings', { token: tokens.adminA, headers: { 'x-tenant-id': TB } }),
+          api('PUT', '/api/settings', { token: tokens.adminA, headers: { 'x-tenant-id': TB }, body: { name: 'Pirate' } }),
+          api('GET', '/api/students?tenant_id=' + TB, { token: tokens.adminA }),
+          api('GET', '/api/settings?tenantId=' + TB, { token: tokens.adminA }),
+          api('PUT', '/api/settings', { token: tokens.adminA, body: { name: 'Pirate', tenant_id: TB } })
+        ];
+        for (const r of await Promise.all(foreign)) {
+          assert.equal(r.status, 403, r.text);
+          assert.equal(r.json.code, 'foreign_tenant');
+        }
+        // L'établissement B n'a pas bougé, et son propre admin n'est pas affecté.
+        assert.equal((await api('GET', '/api/settings', { token: tokens.adminB })).status, 200);
+        // Le superadmin n'obtient aucune donnée métier, même en désignant un établissement.
+        const root = await api('GET', '/api/settings', { token: tokens.root, headers: { 'x-tenant-id': TA } });
+        assert.equal(root.status, 403);
+        assert.equal(root.json.code, 'superadmin_no_tenant_data');
+        // Restauration du nom.
+        assert.equal((await api('PUT', '/api/settings', { token: tokens.adminA, body: { name: before } })).status, 200);
       });
 
       it('assistant de configuration : 18 étapes et avancement', async () => {
