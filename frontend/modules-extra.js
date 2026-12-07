@@ -813,6 +813,9 @@
           ${input('ps-theme', 'Couleur du thème', 'text', `value="${esc(s.theme_color || '')}"`)}
           </div><div class="mt-3">${input('ps-about', 'Présentation', 'text', `value="${esc(s.about || '')}"`)}</div>
           <label class="flex items-center gap-2 mt-3 text-sm"><input id="ps-published" type="checkbox" ${s.published ? 'checked' : ''}> Publier la vitrine</label>
+          <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+            <i class="fa-solid fa-lock mr-1"></i>La photo du site${s.logo_url ? ` (actuelle : <span class="break-all">${esc(s.logo_url)}</span>)` : ' (aucune)'} est gérée par le super administrateur : un administrateur d’établissement ne peut pas la modifier.
+          </div>
           <div class="mt-4">${btn('ps-save', 'Enregistrer')}</div>`)
       + card('Préinscriptions', table([['reference', 'Référence'], ['child_first_name', 'Enfant', (r) => esc(`${r.child_first_name} ${r.child_last_name}`)], ['guardian_name', 'Responsable'], ['guardian_phone', 'Téléphone'], ['status', 'Statut'], ['created_at', 'Reçue', (r) => dt(r.created_at)],
         ['id', 'Décision', (r) => `<button type="button" data-ps-acc="${esc(r.id)}" class="text-emerald-700 hover:underline mr-3">Accepter</button><button type="button" data-ps-ref="${esc(r.id)}" class="text-red-600 hover:underline">Refuser</button>`]], pre.data, 'Aucune préinscription.'));

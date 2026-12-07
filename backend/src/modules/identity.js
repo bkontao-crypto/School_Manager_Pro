@@ -43,6 +43,9 @@ function editRouter(cfg) {
     sendLogo(res, row);
   }));
 
+  // Routeur en lecture seule : aucune route d'écriture n'est exposée (voir tenantEdit).
+  if (cfg.readOnly) return r;
+
   r.put('/logo', cfg.guard, rawLogo(), wrap(async (req, res) => {
     const { info, errors } = checkLogo(req.body);
     if (errors.length) return invalid(res, errors);
@@ -102,9 +105,10 @@ const tenantCfgBase = {
   fallbackLogo: () => readLogo('platform_identity', 'singleton', true)
 };
 
-// Identité propre à l'établissement : lecture pour tous ses utilisateurs, écriture pour son administrateur.
-// Le logo et le nom du site (plateforme) restent gérés par le superadmin (platformEdit).
-const tenantEdit = editRouter({ ...tenantCfgBase, key: (req) => req.tenantId, entityId: (req) => req.tenantId, guard: requireRole('admin') });
+// Identité propre à l'établissement : LECTURE SEULE pour ses utilisateurs.
+// Le nom du site et la photo/logo du site sont réservés au superadmin : toute écriture passe par
+// /api/platform/tenants/:tenantId/identity (platformTenantIdentity), jamais par un admin local.
+const tenantEdit = editRouter({ ...tenantCfgBase, key: (req) => req.tenantId, entityId: (req) => req.tenantId, readOnly: true });
 
 // Public (page de connexion) : identité de la plateforme uniquement, aucune donnée d'établissement.
 const publicRouter = express.Router();
