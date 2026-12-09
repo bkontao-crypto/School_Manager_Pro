@@ -292,14 +292,32 @@ $('logout-btn').addEventListener('click', (ev) => {
 });
 
 // ---------------------------------------------------------------- Tableau de bord
-const dashboardNodes = () => [...document.querySelectorAll('#main-content > :not(#module-view)')];
+// Deux zones coexistent sur l'accueil (consolidation 2026-12) :
+//   #ds-home          vue par profil (interface mobile / Android)
+//   #legacy-dashboard tableau de bord détaillé (statistiques historiques)
+// showDashboard() ne décide plus de leur visibilité : dashboards.js applique
+// les droits du rôle. On ne touche donc qu'aux nœuds historiques hors zones.
+const dashboardNodes = () => [...document.querySelectorAll('#main-content > :not(#module-view):not(#ds-home):not(#legacy-dashboard)')];
 const moduleView = $('module-view');
 function showDashboard() {
   moduleView.classList.add('hidden');
   dashboardNodes().forEach((n) => n.classList.remove('hidden'));
+  const legacy = $('legacy-dashboard');
+  const bar = document.querySelector('.legacy-bar');
+  const canLegacy = session.user && ['admin', 'superadmin', 'gerant', 'accountant'].includes(session.user.role);
+  if (legacy) legacy.classList.toggle('hidden', !canLegacy);
+  if (bar) bar.classList.toggle('hidden', !canLegacy);
+  const home = $('ds-home');
+  if (home) home.classList.remove('hidden');
   setActiveNav('dashboard');
 }
-function showView() { dashboardNodes().forEach((n) => n.classList.add('hidden')); moduleView.classList.remove('hidden'); }
+function showView() {
+  dashboardNodes().forEach((n) => n.classList.add('hidden'));
+  const home = $('ds-home'); if (home) home.classList.add('hidden');
+  const legacy = $('legacy-dashboard'); if (legacy) legacy.classList.add('hidden');
+  const bar = document.querySelector('.legacy-bar'); if (bar) bar.classList.add('hidden');
+  moduleView.classList.remove('hidden');
+}
 function setActiveNav(key) {
   document.querySelectorAll('nav [data-module]').forEach((a) => {
     const on = a.dataset.module === key;
