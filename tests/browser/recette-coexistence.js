@@ -25,9 +25,9 @@ const PAGE = `<!DOCTYPE html><html><body>
   <header id="app-header"></header>
   <main id="main-content">
     <section id="module-view" class="hidden"></section>
+    <div id="page-hero"><div id="hero-banner">affiche</div></div>
     <div id="ds-home"></div>
     <div id="legacy-dashboard">
-      <div id="hero-banner">affiche</div>
       <p id="metric-students">412</p>
       <div id="enrolment-chart"></div>
     </div>
@@ -67,6 +67,16 @@ const check = (name, cond, detail) => {
     check('#ds-home existe', !!home);
     check('#legacy-dashboard existe', !!legacy);
     check('barre « Tableau de bord détaillé » créée', !!bar);
+
+    // Ordre d'affichage : le bandeau est l'en-tête, AVANT la salutation.
+    const hero = d.getElementById('page-hero');
+    check('#page-hero existe', !!hero);
+    check('bandeau hors du tableau détaillé', !legacy.contains(d.getElementById('hero-banner')));
+    check('bandeau AVANT la salutation',
+      !!(hero && home && (hero.compareDocumentPosition(home) & window.Node.DOCUMENT_POSITION_FOLLOWING)));
+    check('bandeau en première position de #main-content',
+      d.getElementById('main-content').children[1] === hero);
+    check('bandeau visible pour ce rôle', visible(hero));
     check('vue par profil rendue (cours)', (home.innerHTML || '').includes('Mathématiques'));
     check('vue par profil rendue (classes)', (home.innerHTML || '').includes('4ème B'));
 
@@ -94,6 +104,7 @@ const check = (name, cond, detail) => {
     await new Promise((r) => setTimeout(r, 60));
     check('module ouvert : vue profil masquée', !visible(home));
     check('module ouvert : tableau détaillé masqué', !visible(legacy));
+    check('module ouvert : bandeau masqué', !visible(hero));
 
     dom.window.close();
   }

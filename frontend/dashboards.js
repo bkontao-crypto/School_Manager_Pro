@@ -339,7 +339,11 @@
         const host = $('ds-home');
         const legacy = $('legacy-dashboard');
         const bar = document.querySelector('.legacy-bar');
+        const hero = $('page-hero');
 
+        // Le bandeau est l'en-tête de la page d'accueil : visible pour tous
+        // les rôles, masqué uniquement lorsqu'un module est ouvert.
+        if (hero) hero.classList.toggle('hidden', moduleOpen);
         if (host) host.classList.toggle('hidden', moduleOpen);
         if (legacy) legacy.classList.toggle('hidden', moduleOpen || !LEGACY_ROLES.includes(role()));
         if (bar) bar.classList.toggle('hidden', moduleOpen || !LEGACY_ROLES.includes(role()));
