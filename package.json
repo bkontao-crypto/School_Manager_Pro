@@ -14,6 +14,7 @@
     "create-user": "node scripts/create-user.js",
     "build:css": "node scripts/build-css.mjs",
     "test": "node --test tests/unit/core.test.js tests/unit/image.test.js tests/unit/smtp.test.js tests/unit/pdf.test.js",
+    "test:coexistence": "node tests/browser/recette-coexistence.js",
     "test:integration": "node --test tests/integration/api.test.js"
   },
   "dependencies": {
