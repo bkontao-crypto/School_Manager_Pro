@@ -293,6 +293,7 @@ $('logout-btn').addEventListener('click', (ev) => {
 
 // ---------------------------------------------------------------- Tableau de bord
 // Deux zones coexistent sur l'accueil (consolidation 2026-12) :
+//   #page-hero        bandeau de l'établissement (en-tête de page, hors #main-content)
 //   #ds-home          vue par profil (interface mobile / Android)
 //   #legacy-dashboard tableau de bord détaillé (statistiques historiques)
 // showDashboard() ne décide plus de leur visibilité : dashboards.js applique
@@ -302,6 +303,8 @@ const moduleView = $('module-view');
 function showDashboard() {
   moduleView.classList.add('hidden');
   dashboardNodes().forEach((n) => n.classList.remove('hidden'));
+  const hero = $('page-hero');
+  if (hero) hero.classList.remove('hidden');
   const legacy = $('legacy-dashboard');
   const bar = document.querySelector('.legacy-bar');
   const canLegacy = session.user && ['admin', 'superadmin', 'gerant', 'accountant'].includes(session.user.role);
@@ -313,6 +316,7 @@ function showDashboard() {
 }
 function showView() {
   dashboardNodes().forEach((n) => n.classList.add('hidden'));
+  const hero = $('page-hero'); if (hero) hero.classList.add('hidden');
   const home = $('ds-home'); if (home) home.classList.add('hidden');
   const legacy = $('legacy-dashboard'); if (legacy) legacy.classList.add('hidden');
   const bar = document.querySelector('.legacy-bar'); if (bar) bar.classList.add('hidden');

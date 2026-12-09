@@ -72,7 +72,9 @@
     </section>`;
   }
 
-  function actionsBlock(d) {
+  // Rangée unique de widgets : « Prochains Cours » + les 4 tuiles colorées
+  // (Absences, Notes, Devoirs, Messagerie), exactement comme la maquette.
+  function tilesRow(d) {
     const c = d.counters || {};
     const v = (n) => (n == null ? '—' : num(n));
     const tiles = [
@@ -82,25 +84,29 @@
       { key: 'messages', tone: 'emerald', icon: 'fa-regular fa-envelope', label: 'Messagerie', sub: `${v(c.messages)} non lus`, show: has('messages') }
     ].filter((t) => t.show);
 
+    if (!tiles.length) return '';
+    return `<div class="mk-tiles mk-tiles-row">
+      ${tiles.map((t) => `<button type="button" class="mk-tile mk-tile-${t.tone}" data-ds-go="${t.key}">
+        <i class="${t.icon}" aria-hidden="true"></i>
+        <span class="mk-tile-label">${t.label}</span>
+        <span class="mk-tile-sub">${esc(t.sub)}</span>
+      </button>`).join('')}
+    </div>`;
+  }
+
+  function actionsBlock(d) {
     const buttons = [
       { key: 'timetable', icon: 'fa-regular fa-calendar-days', label: 'Emploi du Temps', show: has('timetable') },
       { key: 'events', icon: 'fa-regular fa-calendar-check', label: 'Événements', show: has('events') }
     ].filter((b) => b.show);
 
-    if (!tiles.length && !buttons.length) return '';
+    if (!buttons.length) return '';
 
     return `<section class="mk-actions">
-      <div class="mk-tiles">
-        ${tiles.map((t) => `<button type="button" class="mk-tile mk-tile-${t.tone}" data-ds-go="${t.key}">
-          <i class="${t.icon}" aria-hidden="true"></i>
-          <span class="mk-tile-label">${t.label}</span>
-          <span class="mk-tile-sub">${esc(t.sub)}</span>
-        </button>`).join('')}
-      </div>
-      ${buttons.length ? `<div class="mk-quick">
+      <div class="mk-quick">
         ${buttons.map((b) => `<button type="button" class="mk-quick-btn" data-ds-go="${b.key}">
           <i class="${b.icon}" aria-hidden="true"></i><span>${b.label}</span></button>`).join('')}
-      </div>` : ''}
+      </div>
     </section>`;
   }
 
@@ -200,9 +206,14 @@
 
         ${childSwitcher(d)}
 
-        <div class="mk-grid">
+        <div class="mk-row">
           ${lessonsCard(d)}
-          ${actionsBlock(d)}
+          ${tilesRow(d)}
+        </div>
+
+        ${actionsBlock(d)}
+
+        <div class="mk-grid">
           ${classesCard(d)}
           ${infoCard(d)}
         </div>
@@ -221,7 +232,7 @@
     host.innerHTML = `<div class="mk-page">
       <section class="mk-banner"><div class="mk-banner-text">
         <h1 class="mk-banner-title">Bonjour…</h1><p class="mk-banner-sub">Chargement de votre espace.</p></div></section>
-      <div class="mk-grid">
+      <div class="mk-row">
         <div class="ds-skeleton" style="height:11rem;border-radius:1rem"></div>
         <div class="ds-skeleton" style="height:11rem;border-radius:1rem"></div>
       </div></div>`;
@@ -267,6 +278,13 @@
     }
     box.innerHTML = `<p class="ds-greet-title">${esc(g.part)}, ${esc(g.first)} <span aria-hidden="true">👋</span></p>
       <p class="ds-greet-sub">Bienvenue sur votre tableau de bord</p>`;
+
+    // La date du jour figure dans la barre utilitaire, sous le bandeau.
+    const dateBox = $('header-date');
+    if (dateBox) {
+      const span = dateBox.querySelector('span');
+      if (span) span.textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
   }
 
   // ---------------------------------------------------------------- Zone 2

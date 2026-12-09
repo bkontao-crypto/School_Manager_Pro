@@ -66,3 +66,116 @@ html.dark .legacy-bar { background: #111a2b; border-color: #1e293b; }
 html.dark .legacy-bar-title { color: #f1f5f9; }
 html.dark .legacy-bar-sub { color: #94a3b8; }
 html.dark .legacy-toggle { background: #14284f; border-color: #1e3a6b; color: #93c5fd; }
+
+/* ============================================================================
+   DISPOSITION DU TABLEAU DE BORD (réf. maquette 2026-12)
+   ----------------------------------------------------------------------------
+   Ordre vertical imposé :
+     1. #page-hero   bandeau de l'établissement (en-tête de page)
+     2. #app-header  barre utilitaire (recherche, date, notifications, profil)
+     3. .mk-banner   « Bonjour, … 👋 »
+     4. .mk-row      « Prochains Cours » + les 4 tuiles colorées, sur une ligne
+     5. #legacy-dashboard  tableau de bord détaillé (statistiques historiques)
+   ========================================================================== */
+
+/* 1. Bandeau : pleine largeur, collé en haut de la zone de contenu. */
+#page-hero { display: block; background: transparent; }
+#page-hero.hidden { display: none; }
+#page-hero #hero-banner { width: 100%; }
+
+/* 2. Barre utilitaire : fond blanc, séparée du bandeau. */
+#app-header {
+  background: #fff;
+  border-bottom: 1px solid #e8eefb;
+  min-height: 3.5rem;
+}
+
+/* 3. Salutation : barre bleue compacte, sans illustration. */
+.mk-banner {
+  min-height: 0;
+  padding: .875rem 1.25rem;
+  border-radius: var(--mk-radius);
+}
+.mk-banner-title { font-size: 1.125rem; margin: 0; }
+.mk-banner-sub { font-size: .8125rem; margin: .125rem 0 0; }
+.mk-banner-art { display: none; }
+
+/* 4. Rangée unique : carte « Prochains Cours » + 4 tuiles côte à côte. */
+.mk-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  align-items: stretch;
+}
+.mk-row > .mk-card { height: 100%; }
+.mk-tiles-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+  align-content: stretch;
+}
+.mk-tiles-row .mk-tile {
+  min-height: 5.5rem;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: .25rem;
+}
+.mk-tiles-row .mk-tile i { font-size: 1.25rem; margin-bottom: .125rem; }
+.mk-tiles-row .mk-tile-label { font-size: .9375rem; }
+.mk-tiles-row .mk-tile-sub { font-size: .75rem; }
+
+@media (min-width: 640px) {
+  .mk-tiles-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .mk-row { grid-template-columns: minmax(0, 1.15fr) minmax(0, 2fr); }
+}
+
+/* Le tableau de bord détaillé reste sous la rangée, jamais supprimé. */
+#legacy-dashboard { margin-top: .25rem; }
+
+/* Mobile : la barre utilitaire reste blanche (le bandeau est au-dessus). */
+@media (max-width: 767px) {
+  #app-header {
+    background: #fff !important;
+    border-bottom: 1px solid #e8eefb !important;
+    box-shadow: none !important;
+    padding: .625rem .875rem !important;
+  }
+  #app-header #notif-btn { color: #64748b !important; }
+  #app-header #notif-btn:hover { background: #f1f5f9 !important; }
+  #app-header #user-name { color: #0b1f4a !important; }
+  #app-header #user-role { color: #64748b !important; }
+  #app-header .user-chip i { color: #94a3b8 !important; }
+  #page-hero { padding: .75rem .875rem 0 !important; }
+  .mk-banner { padding: .75rem 1rem; }
+  .mk-banner-title { font-size: 1rem; }
+  .mk-tiles-row .mk-tile { min-height: 4.75rem; }
+}
+
+html.dark #app-header { background: #0f1726; border-bottom-color: #1e293b; }
+html.dark #page-hero { background: transparent; }
+
+/* Hauteur du bandeau : le CSS Tailwind est précompilé et ne contient pas les
+   valeurs arbitraires (h-[110px]…). On la fixe ici, sinon le bandeau — dont
+   l'image est en position absolue — s'effondre à 0 px. */
+#page-hero #hero-banner {
+  height: 110px;
+  min-height: 110px;
+}
+@media (min-width: 640px) {
+  #page-hero #hero-banner { height: 130px; min-height: 130px; }
+}
+@media (min-width: 1024px) {
+  #page-hero #hero-banner { height: 150px; min-height: 150px; }
+}
+
+/* Les règles `grid-area` de .mk-grid (lessons/actions/classes/info) sont
+   globales : appliquées aux enfants de .mk-row elles créent des colonnes
+   fantômes. On les neutralise dans la rangée. */
+.mk-row > .mk-card-lessons,
+.mk-row > .mk-actions,
+.mk-row > .mk-card-classes,
+.mk-row > .mk-card-info,
+.mk-row > .mk-tiles-row { grid-area: auto; }

@@ -323,8 +323,29 @@
         <!-- ================= MAIN CONTENT AREA ================= -->
         <div class="flex-1 flex flex-col overflow-hidden bg-slate-100">
 
-            <!-- Top Header -->
-            <header id="app-header" class="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-2 z-10">
+            <!-- ============================================================
+                 EN-TÊTE DE PAGE — Bandeau de l'établissement
+                 Tout en haut de la zone de contenu : AVANT la barre
+                 utilitaire et AVANT la salutation « Bonjour, … 👋 ».
+                 ============================================================ -->
+            <div id="page-hero" class="px-4 sm:px-6 pt-4 sm:pt-5 shrink-0">
+                <div id="hero-banner" class="relative overflow-hidden rounded-2xl bg-navy-900 text-white shadow-xl h-[110px] sm:h-[130px] lg:h-[150px] flex items-center">
+                    <img id="hero-banner-img" src="/assets/img/banner-default.svg" alt="Affiche d'accueil de l'établissement" class="absolute inset-0 w-full h-full object-cover">
+                    <div id="hero-banner-shade" class="absolute inset-0 pointer-events-none bg-navy-950/30 bg-gradient-to-r from-navy-950/85 via-navy-900/45 to-transparent"></div>
+                    <div id="hero-banner-text" class="relative z-10 px-5 sm:px-7 lg:px-9 max-w-2xl">
+                        <h1 id="hero-banner-title" class="text-lg sm:text-xl lg:text-2xl font-bold tracking-tight mb-1 drop-shadow">
+                            Bienvenue sur <span class="text-amber-300">SCHOOL MANAGER PRO !</span>
+                        </h1>
+                        <p id="hero-banner-subtitle" class="text-blue-50 text-xs sm:text-sm font-normal drop-shadow">
+                            Gérez votre établissement scolaire en toute simplicité.
+                        </p>
+                    </div>
+                    <div id="hero-dots" class="absolute bottom-2.5 right-4 z-10 flex gap-1.5"></div>
+                </div>
+            </div>
+
+            <!-- Barre utilitaire : recherche, date, notifications, profil -->
+            <header id="app-header" class="px-4 sm:px-6 py-3 flex items-center justify-between gap-2 z-10 shrink-0">
                 <div class="flex items-center space-x-3 sm:space-x-4 flex-1 min-w-0">
                     <button id="toggle-sidebar" class="text-slate-500 hover:text-slate-700 focus:outline-none">
                         <i class="fa-solid fa-bars text-lg"></i>
@@ -341,7 +362,10 @@
                 </div>
 
                 <!-- Right Utilities -->
-                <div class="flex items-center space-x-3 sm:space-x-4 flex-shrink-0">
+                <div class="flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
+                    <div id="header-date" class="hidden md:flex items-center gap-2 text-xs font-medium text-slate-600 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-sm whitespace-nowrap">
+                        <i class="fa-regular fa-calendar text-royal-600"></i><span class="capitalize">—</span>
+                    </div>
                     <button id="notif-btn" type="button" aria-label="Notifications" data-module="notifications" class="relative p-2 text-slate-500 hover:text-royal-600 transition-colors rounded-full hover:bg-slate-100"><i class="fa-regular fa-bell text-lg"></i></button>
 
 
@@ -357,29 +381,8 @@
             </header>
 
             <!-- Dashboard Content Container -->
-            <main id="main-content" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+            <main id="main-content" class="flex-1 overflow-y-auto px-4 sm:px-6 pb-4 sm:pb-6 pt-3 sm:pt-4 space-y-4">
                 <section id="module-view" class="hidden space-y-5"></section>
-
-                <!-- ============================================================
-                     EN-TÊTE DE PAGE — Bandeau de l'établissement
-                     Toujours en première position de l'accueil, au-dessus de
-                     la salutation. Diaporama des images de l'établissement.
-                     ============================================================ -->
-                <div id="page-hero">
-                    <div id="hero-banner" class="relative overflow-hidden rounded-2xl bg-navy-900 text-white shadow-xl min-h-[170px] md:aspect-[4/1] flex items-center">
-                        <img id="hero-banner-img" src="/assets/img/banner-default.svg" alt="Affiche d'accueil de l'établissement" class="absolute inset-0 w-full h-full object-cover">
-                        <div id="hero-banner-shade" class="absolute inset-0 pointer-events-none bg-navy-950/30 bg-gradient-to-r from-navy-950/85 via-navy-900/45 to-transparent"></div>
-                        <div id="hero-banner-text" class="relative z-10 p-6 lg:p-10 max-w-xl">
-                            <h1 id="hero-banner-title" class="text-2xl lg:text-4xl font-bold tracking-tight mb-2 drop-shadow">
-                                Bienvenue sur <span class="text-amber-300">SCHOOL MANAGER PRO !</span>
-                            </h1>
-                            <p id="hero-banner-subtitle" class="text-blue-50 text-sm lg:text-base font-normal drop-shadow">
-                                Gérez votre établissement scolaire en toute simplicité.
-                            </p>
-                        </div>
-                        <div id="hero-dots" class="absolute bottom-3 right-4 z-10 flex gap-1.5"></div>
-                    </div>
-                </div>
 
                 <!-- ============================================================
                      ZONE 1 — Vue par profil (interface mobile / Android)

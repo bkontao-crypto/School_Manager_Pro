@@ -22,16 +22,18 @@ const HOME = {
 };
 
 const PAGE = `<!DOCTYPE html><html><body>
-  <header id="app-header"></header>
-  <main id="main-content">
-    <section id="module-view" class="hidden"></section>
+  <div id="shell">
     <div id="page-hero"><div id="hero-banner">affiche</div></div>
-    <div id="ds-home"></div>
-    <div id="legacy-dashboard">
-      <p id="metric-students">412</p>
-      <div id="enrolment-chart"></div>
-    </div>
-  </main>
+    <header id="app-header"><div id="header-date"><span>—</span></div></header>
+    <main id="main-content">
+      <section id="module-view" class="hidden"></section>
+      <div id="ds-home"></div>
+      <div id="legacy-dashboard">
+        <p id="metric-students">412</p>
+        <div id="enrolment-chart"></div>
+      </div>
+    </main>
+  </div>
 </body></html>`;
 
 function makeDom(role) {
@@ -68,17 +70,39 @@ const check = (name, cond, detail) => {
     check('#legacy-dashboard existe', !!legacy);
     check('barre « Tableau de bord détaillé » créée', !!bar);
 
-    // Ordre d'affichage : le bandeau est l'en-tête, AVANT la salutation.
+    // Ordre d'affichage : bandeau en en-tête, puis barre utilitaire, puis salutation.
     const hero = d.getElementById('page-hero');
+    const header = d.getElementById('app-header');
     check('#page-hero existe', !!hero);
     check('bandeau hors du tableau détaillé', !legacy.contains(d.getElementById('hero-banner')));
+    check('bandeau AVANT la barre utilitaire',
+      !!(hero && header && (hero.compareDocumentPosition(header) & window.Node.DOCUMENT_POSITION_FOLLOWING)));
     check('bandeau AVANT la salutation',
       !!(hero && home && (hero.compareDocumentPosition(home) & window.Node.DOCUMENT_POSITION_FOLLOWING)));
-    check('bandeau en première position de #main-content',
-      d.getElementById('main-content').children[1] === hero);
+    check('bandeau en première position de la page',
+      d.getElementById('shell').children[0] === hero);
     check('bandeau visible pour ce rôle', visible(hero));
     check('vue par profil rendue (cours)', (home.innerHTML || '').includes('Mathématiques'));
     check('vue par profil rendue (classes)', (home.innerHTML || '').includes('4ème B'));
+
+    // Rangée unique : « Prochains Cours » + les 4 tuiles colorées.
+    const row = home.querySelector('.mk-row');
+    check('rangée .mk-row présente', !!row);
+    check('carte « Prochains Cours » dans la rangée', !!row && !!row.querySelector('.mk-card-lessons'));
+    const tiles = row ? row.querySelectorAll('.mk-tile') : [];
+    // Le nombre de tuiles dépend des permissions : « Messagerie » n'apparaît
+    // que si le compte a le module `messages`. Le fixture enseignant n'a aucune
+    // permission déclarée, il voit donc 3 tuiles ; l'admin en voit 4.
+    const expected = role === 'admin'
+      ? ['Absences', 'Notes', 'Devoirs', 'Messagerie']
+      : ['Absences', 'Notes', 'Devoirs'];
+    check(`${expected.length} tuiles dans la rangée`, tiles.length === expected.length, `trouvé ${tiles.length}`);
+    const labels = [...tiles].map((t) => t.querySelector('.mk-tile-label').textContent.trim());
+    check('libellés des tuiles conformes',
+      JSON.stringify(labels) === JSON.stringify(expected), labels.join(', '));
+    check('salutation « Bonjour, … 👋 » présente', (home.innerHTML || '').includes('👋'));
+    check('salutation APRÈS le bandeau',
+      !!(hero && home && (hero.compareDocumentPosition(home) & window.Node.DOCUMENT_POSITION_FOLLOWING)));
 
     if (role === 'admin') {
       check('vue par profil visible', visible(home));
