@@ -1,20 +1,18 @@
 // ============================================================================
-// SCHOOL MANAGER PRO — TABLEAUX DE BORD (consolidation 2026-12)
+// SCHOOL MANAGER PRO — TABLEAU DE BORD UNIFIÉ (Refonte 2026-12)
 // ----------------------------------------------------------------------------
-// Deux tableaux de bord COEXISTENT et se complètent :
+// Un seul tableau de bord, pour tous les profils :
+//   - les statistiques et les diagrammes de l'administration (effectifs,
+//     répartition par niveau, encaissements, paiements récents, activités)
+//     sont réintégrés ici, dans le rendu unique ;
+//   - les blocs personnalisés (prochains cours, actions, mes classes,
+//     informations, bascule entre enfants) sont conservés ;
+//   - l'ancien tableau de bord HTML a été supprimé de index.html : il n'y a
+//     plus deux interfaces qui coexistent.
 //
-//   ZONE 1  #ds-home          « Vue par profil » (interface mobile / Android)
-//                             alimentée par GET /api/stats/home
-//   ZONE 2  #legacy-dashboard « Tableau de bord détaillé » (interface historique)
-//                             statistiques, graphiques, paiements — INCHANGÉ
-//
-// Règles de la consolidation :
-//   - l'ancienne interface n'est JAMAIS masquée ni supprimée : elle est
-//     simplement repliable (bouton « Réduire / Développer ») ;
-//   - la vue par profil est réservée aux rôles qui y ont droit ; un
-//     administrateur voit les deux zones, un enseignant voit sa vue métier ;
-//   - aucune donnée n'est inventée : tout vient de l'API, et une erreur
-//     affiche un message explicite au lieu de chiffres fictifs.
+// Sources de données (inchangées, aucune route nouvelle) :
+//   GET /api/stats/home       → blocs personnalisés par profil (statsHome.js)
+//   GET /api/stats/dashboard  → statistiques et séries (stats.js)
 // ============================================================================
 'use strict';
 
@@ -24,24 +22,25 @@
   const num = (n) => new Intl.NumberFormat('fr-FR').format(Number(n || 0));
   const money = (n) => `${num(Math.round(Number(n || 0)))} F`;
   const dateLong = (v) => (v ? new Date(v).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+  const dateShort = (v) => (v ? new Date(v).toLocaleDateString('fr-FR') : '—');
 
-  const api = (m, p, b) => (window.api ? window.api(m, p, b) : Promise.reject(new Error('API indisponible')));
+  const state = { home: null, stats: null, childId: null, loading: false, failed: false };
+
+  const api = (m, p, b) => (window.api ? window.api(m, p, b) : Promise.reject(new Error('api indisponible')));
+  const role = () => (window.session && window.session.user ? window.session.user.role : null);
   const user = () => (window.session && window.session.user) || null;
-  const role = () => (user() ? user().role : null);
 
-  // Rôles autorisés à voir le tableau de bord détaillé (statistiques globales).
-  const LEGACY_ROLES = ['admin', 'superadmin', 'gerant', 'accountant'];
-
-  const has = (module) => {
+  const has = (m) => {
     const u = user();
     if (!u) return false;
     if (u.role === 'admin' || u.role === 'superadmin' || u.role === 'gerant') return true;
-    return ((u.permissions || {})[module] || 'none') !== 'none';
+    return ((u.permissions || {})[m] || 'none') !== 'none';
   };
 
-  const state = { data: null, childId: null, loading: false, failed: false };
+  // Les statistiques d'établissement ne concernent ni le parent (cloisonné au
+  // portail) ni l'enseignant (vue limitée à ses classes).
+  const canSeeSchoolStats = () => ['admin', 'gerant', 'accountant', 'staff', 'user'].includes(role());
 
-  // ---------------------------------------------------------------- Navigation
   function go(module) {
     if (module === 'dashboard') {
       if (window.showDashboard) window.showDashboard();
@@ -51,10 +50,10 @@
     if (link) link.click();
   }
 
-  // ---------------------------------------------------------------- Blocs
+  // ---------------------------------------------------------------- Blocs profil
   function lessonsCard(d) {
-    const section = (d.sections || []).find((s) => s.key === 'lessons');
-    const rows = (section && section.items) || [];
+    const items = (d.sections || []).find((s) => s.key === 'lessons');
+    const rows = (items && items.items) || [];
     return `<section class="mk-card mk-card-lessons">
       <div class="mk-card-head">
         <h2 class="mk-card-title"><i class="fa-regular fa-calendar-days"></i> Prochains Cours</h2>
@@ -73,6 +72,19 @@
   }
 
   function actionsBlock(d) {
+    // Deux formes selon le profil : `tiles` (parent, comptable, enseignant…)
+    // ou `counters` (personnel/administration). On affiche ce qui existe.
+    if (Array.isArray(d.tiles) && d.tiles.length) {
+      return `<section class="mk-actions">
+        <div class="mk-tiles">
+          ${d.tiles.slice(0, 4).map((t) => `<button type="button" class="mk-tile mk-tile-${esc(t.tone || 'blue')}" data-ds-go="${esc(t.key)}">
+            <i class="${esc(t.icon || 'fa-solid fa-circle-info')}" aria-hidden="true"></i>
+            <span class="mk-tile-label">${esc(t.label)}</span>
+            <span class="mk-tile-sub">${esc(t.money ? money(t.value) : (t.value == null ? '—' : num(t.value)))}</span>
+          </button>`).join('')}
+        </div>
+      </section>`;
+    }
     const c = d.counters || {};
     const v = (n) => (n == null ? '—' : num(n));
     const tiles = [
@@ -81,14 +93,11 @@
       { key: 'lms', tone: 'violet', icon: 'fa-regular fa-circle-check', label: 'Devoirs', sub: `${v(c.homework)} à consulter`, show: has('lms') || has('reports') || role() === 'teacher' },
       { key: 'messages', tone: 'emerald', icon: 'fa-regular fa-envelope', label: 'Messagerie', sub: `${v(c.messages)} non lus`, show: has('messages') }
     ].filter((t) => t.show);
-
     const buttons = [
       { key: 'timetable', icon: 'fa-regular fa-calendar-days', label: 'Emploi du Temps', show: has('timetable') },
       { key: 'events', icon: 'fa-regular fa-calendar-check', label: 'Événements', show: has('events') }
     ].filter((b) => b.show);
-
     if (!tiles.length && !buttons.length) return '';
-
     return `<section class="mk-actions">
       <div class="mk-tiles">
         ${tiles.map((t) => `<button type="button" class="mk-tile mk-tile-${t.tone}" data-ds-go="${t.key}">
@@ -116,7 +125,7 @@
       <div class="mk-class-grid">
         ${list.slice(0, 4).map((c, i) => `<button type="button" class="mk-class mk-class-${tones[i % tones.length]}" data-ds-go="classes">
           <span class="mk-class-name">${esc(c.name)}</span>
-          <span class="mk-class-count"><i class="fa-solid fa-user-group"></i> ${c.students == null ? '—' : num(c.students)} Élèves</span>
+          <span class="mk-class-count"><i class="fa-solid fa-user-group"></i> ${c.students === null || c.students === undefined ? '—' : num(c.students)} Élèves</span>
         </button>`).join('')}
       </div>
     </section>`;
@@ -166,6 +175,140 @@
     </section>`;
   }
 
+  // ------------------------------------------------- Statistiques et diagrammes
+  const trendPill = (v, unit, onDark) => {
+    if (typeof window.trendPill === 'function') return window.trendPill(v, unit, onDark);
+    return '';
+  };
+
+  function kpiCards(s) {
+    const t = s.trends || {};
+    const cards = [
+      { id: 'students', label: 'Élèves inscrits', value: num(s.students), icon: 'fa-solid fa-user-group', tone: 'blue', trend: trendPill(t.students, '%', true) },
+      { id: 'teachers', label: 'Enseignants', value: num(s.teachers), icon: 'fa-solid fa-chalkboard-user', tone: 'green', trend: trendPill(t.teachers, '%', true) },
+      { id: 'classes', label: 'Classes', value: num(s.classes), icon: 'fa-solid fa-table-cells-large', tone: 'orange', trend: trendPill(t.classes, '%', true) },
+      {
+        id: 'payments',
+        label: 'Recettes ce mois',
+        value: s.payments_month ? money(s.payments_month.total) : '—',
+        icon: 'fa-solid fa-sack-dollar',
+        tone: 'violet',
+        trend: trendPill(t.payments, '%', true)
+      }
+    ];
+    return `<section class="mk-kpis" aria-label="Indicateurs clés">
+      ${cards.map((c) => `<article class="mk-kpi mk-kpi-${c.tone}">
+        <span class="mk-kpi-icon"><i class="${c.icon}" aria-hidden="true"></i></span>
+        <span class="mk-kpi-body">
+          <span class="mk-kpi-value">${esc(c.value)}</span>
+          <span class="mk-kpi-label">${c.label}</span>
+        </span>
+        <span class="mk-kpi-trend">${c.trend}</span>
+      </article>`).join('')}
+    </section>
+    <p class="mk-kpi-foot">Notes saisies : <strong>${num(s.grades)}</strong>
+      <span class="mk-sep">|</span>Présence moyenne : <strong>${s.attendance_rate === null || s.attendance_rate === undefined ? '—' : `${String(s.attendance_rate).replace('.', ',')} %`}</strong>
+      ${trendPill(t.attendance, 'pts', false)}</p>`;
+  }
+
+  function chartsBlock(s) {
+    const series = s.enrolment_series || [];
+    const levels = (s.level_distribution || []).filter((r) => r.count > 0);
+    const totalLevels = levels.reduce((a, r) => a + r.count, 0);
+    const payments = s.payments_series || [];
+    const colors = (typeof window.LEVEL_COLORS !== 'undefined' && window.LEVEL_COLORS) || ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#ef4444', '#64748b', '#ec4899'];
+
+    const line = series.some((x) => x.total > 0) && typeof window.lineChart === 'function'
+      ? window.lineChart(series)
+      : '<p class="mk-chart-empty">Pas de donnée</p>';
+    const donut = totalLevels && typeof window.donutChart === 'function'
+      ? window.donutChart(levels)
+      : '<p class="mk-chart-empty">Pas de donnée</p>';
+    const legend = levels.length
+      ? levels.map((r, i) => `<li class="mk-legend-row">
+          <span class="mk-legend-dot" style="background:${colors[i % colors.length]}"></span>
+          <span class="mk-legend-name">${esc(r.level || 'Non renseigné')}</span>
+          <span class="mk-legend-value">${num(r.count)} <span class="mk-legend-pct">· ${Math.round((r.count / totalLevels) * 100)} %</span></span>
+        </li>`).join('')
+      : '<li class="mk-legend-row mk-legend-empty">Pas de donnée</li>';
+    const bar = payments.some((x) => x.total > 0) && typeof window.barChart === 'function'
+      ? window.barChart(payments)
+      : '<p class="mk-chart-empty">Aucun encaissement sur les 6 derniers mois.</p>';
+
+    return `<section class="mk-charts">
+      <article class="mk-card mk-chart mk-chart-wide">
+        <div class="mk-card-head">
+          <h2 class="mk-card-title"><i class="fa-solid fa-chart-line"></i> Évolution des effectifs <span class="mk-card-hint">(6 derniers mois)</span></h2>
+        </div>
+        <div class="mk-chart-canvas" role="img" aria-label="Évolution des effectifs sur six mois">${line}</div>
+      </article>
+      <article class="mk-card mk-chart">
+        <div class="mk-card-head">
+          <h2 class="mk-card-title"><i class="fa-solid fa-chart-pie"></i> Répartition par niveau</h2>
+        </div>
+        <div class="mk-donut-wrap">
+          <div class="mk-donut" role="img" aria-label="Répartition des élèves par niveau">${donut}</div>
+          <ul class="mk-legend">${legend}</ul>
+        </div>
+      </article>
+      <article class="mk-card mk-chart mk-chart-wide">
+        <div class="mk-card-head">
+          <h2 class="mk-card-title"><i class="fa-solid fa-chart-simple"></i> Encaissements des 6 derniers mois</h2>
+        </div>
+        <div class="mk-chart-canvas" role="img" aria-label="Encaissements par mois">${bar}</div>
+      </article>
+    </section>`;
+  }
+
+  function paymentsTable(s) {
+    const rows = s.recent_payments || [];
+    return `<article class="mk-card mk-table-card">
+      <div class="mk-card-head">
+        <h2 class="mk-card-title"><i class="fa-solid fa-wallet"></i> Paiements récents</h2>
+        <button type="button" class="mk-link" data-ds-go="payments">Voir tout <i class="fa-solid fa-arrow-right"></i></button>
+      </div>
+      <div class="mk-table-scroll">
+        <table class="mk-table">
+          <thead><tr><th>#</th><th>Élève</th><th>Montant</th><th>Date</th><th class="mk-right">Statut</th></tr></thead>
+          <tbody>${rows.length ? rows.map((p, i) => `<tr>
+            <td class="mk-muted">${i + 1}</td>
+            <td>${esc(p.student_name)}</td>
+            <td>${money(p.amount)}</td>
+            <td class="mk-muted">${dateShort(p.paid_at)}</td>
+            <td class="mk-right"><span class="mk-badge ${p.status === 'paye' ? 'mk-badge-ok' : 'mk-badge-warn'}">${esc(p.status === 'paye' ? 'Payé' : p.status)}</span></td>
+          </tr>`).join('') : '<tr><td colspan="5" class="mk-table-empty">Aucun paiement enregistré.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </article>`;
+  }
+
+  function activityCard(s) {
+    const rows = s.recent_activity || [];
+    return `<article class="mk-card mk-activity-card">
+      <div class="mk-card-head">
+        <h2 class="mk-card-title"><i class="fa-regular fa-bell"></i> Activités récentes</h2>
+      </div>
+      <ul class="mk-activity-list">${rows.length ? rows.map((a) => `<li class="mk-activity-row">
+        <span class="mk-activity-icon"><i class="fa-solid fa-circle-check"></i></span>
+        <span class="mk-activity-body">
+          <span class="mk-activity-text">${esc(activityText(a))}</span>
+          <span class="mk-activity-meta">${esc(a.user_name || 'Système')} · ${esc(relTime(a.created_at))}</span>
+        </span>
+      </li>`).join('') : '<li class="mk-activity-row mk-activity-empty">Aucune activité enregistrée pour le moment.</li>'}</ul>
+    </article>`;
+  }
+
+  function activityText(a) {
+    if (typeof window.activityText === 'function') return window.activityText(a);
+    return `${a.action || ''} ${a.entity || ''}`.trim();
+  }
+
+  function relTime(iso) {
+    if (typeof window.relTime === 'function') return window.relTime(iso);
+    return dateShort(iso);
+  }
+
+  // ------------------------------------------------------------------- Rendu
   function greeting() {
     const u = user();
     const first = String((u && u.full_name) || '').trim().split(/\s+/)[0] || '';
@@ -173,20 +316,22 @@
     return { part: hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir', first };
   }
 
-  // ---------------------------------------------------------------- Rendu
-  function render(d) {
+  function render() {
     const host = $('ds-home');
     if (!host) return;
+    const d = state.home;
+    if (!d) return;
 
     if (d.needs_child) {
       host.innerHTML = `<div class="mk-card"><div class="ds-empty"><i class="fa-solid fa-children"></i>
         <p style="font-weight:600;color:var(--ds-ink)">Aucun enfant rattaché à votre compte</p>
-        <p>Contactez le secrétariat de l’établissement pour lier votre dossier.</p></div></div>`;
+        <p>Contactez le secrétariat de l'établissement pour lier votre dossier.</p></div></div>`;
       return;
     }
 
     const g = greeting();
     const sub = d.profile === 'superadmin' ? 'Pilotage de la plateforme' : 'Bienvenue sur votre tableau de bord';
+    const s = state.stats;
 
     host.innerHTML = `
       <div class="mk-page">
@@ -200,12 +345,17 @@
 
         ${childSwitcher(d)}
 
+        ${s ? kpiCards(s) : ''}
+        ${s ? chartsBlock(s) : ''}
+
         <div class="mk-grid">
           ${lessonsCard(d)}
           ${actionsBlock(d)}
           ${classesCard(d)}
           ${infoCard(d)}
         </div>
+
+        ${s ? `<div class="mk-split">${paymentsTable(s)}${activityCard(s)}</div>` : ''}
       </div>`;
 
     host.querySelectorAll('[data-ds-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.dsGo)));
@@ -228,24 +378,37 @@
   }
 
   async function load(silent) {
-    if (!window.session || !window.session.user || state.loading) return;
+    if (!window.session || !window.session.user) return;
+    if (state.loading) return;
     state.loading = true;
     if (!silent) skeleton();
     try {
-      const path = role() === 'superadmin'
-        ? '/api/platform/stats/home'
-        : '/api/stats/home' + (state.childId ? `?child_id=${encodeURIComponent(state.childId)}` : '');
+      // Une seule route : /api/stats/home renvoie déjà le profil superadmin.
+      const path = `/api/stats/home${state.childId ? `?child_id=${encodeURIComponent(state.childId)}` : ''}`;
       const res = await api('GET', path);
-      state.data = res.data;
+      state.home = res.data;
       state.failed = false;
-      render(res.data);
+
+      // Statistiques et diagrammes : chargés en parallèle, sans bloquer le reste.
+      if (canSeeSchoolStats()) {
+        try {
+          const st = await api('GET', '/api/stats/dashboard');
+          state.stats = st.data;
+        } catch (e) {
+          state.stats = null; // le tableau de bord reste utilisable sans les graphiques
+        }
+      } else {
+        state.stats = null;
+      }
+
+      render();
       document.body.classList.add('ds-home-ready');
     } catch (e) {
       state.failed = true;
       const host = $('ds-home');
       if (host) {
         host.innerHTML = `<div class="ds-alert ds-alert-warn"><i class="fa-solid fa-circle-info"></i>
-          <span>Vue personnalisée indisponible (${esc(e.message || 'erreur')}).</span></div>`;
+        <span>Vue personnalisée indisponible (${esc(e.message || 'erreur')}).</span></div>`;
       }
       document.body.classList.remove('ds-home-ready');
     } finally {
@@ -253,7 +416,6 @@
     }
   }
 
-  // ---------------------------------------------------------------- En-tête
   function decorateHeader() {
     const header = $('app-header');
     if (!header) return;
@@ -269,126 +431,38 @@
       <p class="ds-greet-sub">Bienvenue sur votre tableau de bord</p>`;
   }
 
-  // ---------------------------------------------------------------- Zone 2
-  // L'ancien tableau de bord n'est plus jamais masqué : il est repliable.
-  function setupLegacyPanel() {
-    const legacy = $('legacy-dashboard');
-    if (!legacy || $('legacy-toggle')) return;
-
-    const bar = document.createElement('div');
-    bar.className = 'legacy-bar';
-    bar.innerHTML = `
-      <div class="legacy-bar-text">
-        <h2 class="legacy-bar-title"><i class="fa-solid fa-chart-line"></i> Tableau de bord détaillé</h2>
-        <p class="legacy-bar-sub">Statistiques de l’établissement, effectifs, encaissements et paiements récents.</p>
-      </div>
-      <button type="button" id="legacy-toggle" class="legacy-toggle" aria-expanded="true" aria-controls="legacy-dashboard">
-        <i class="fa-solid fa-chevron-up" aria-hidden="true"></i><span>Réduire</span>
-      </button>`;
-
-    legacy.parentNode.insertBefore(bar, legacy);
-
-    const btn = bar.querySelector('#legacy-toggle');
-    btn.addEventListener('click', () => {
-      const collapsed = legacy.classList.toggle('is-collapsed');
-      btn.setAttribute('aria-expanded', String(!collapsed));
-      btn.querySelector('span').textContent = collapsed ? 'Développer' : 'Réduire';
-      btn.querySelector('i').className = collapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up';
-    });
-
-    // Sur téléphone, l'espace Android reste épuré : le tableau de bord détaillé
-    // (statistiques d'administration) démarre replié. Il reste accessible en un clic.
-    if (window.matchMedia && window.matchMedia('(max-width: 767px)').matches) {
-      legacy.classList.add('is-collapsed');
-      btn.setAttribute('aria-expanded', 'false');
-      btn.querySelector('span').textContent = 'Développer';
-      btn.querySelector('i').className = 'fa-solid fa-chevron-down';
-    }
-  }
-
-  // Le tableau de bord détaillé est réservé aux rôles qui ont les statistiques.
-  function applyLegacyVisibility() {
-    const legacy = $('legacy-dashboard');
-    const bar = document.querySelector('.legacy-bar');
-    const allowed = LEGACY_ROLES.includes(role());
-    if (legacy) legacy.classList.toggle('hidden', !allowed);
-    if (bar) bar.classList.toggle('hidden', !allowed);
-  }
-
-  // ---------------------------------------------------------------- Montage
   function mount() {
     const main = $('main-content');
-    if (!main) return;
-    if (!$('ds-home')) {
-      const host = document.createElement('div');
-      host.id = 'ds-home';
-      host.setAttribute('aria-live', 'polite');
-      main.insertBefore(host, main.firstChild);
-    }
+    if (!main || $('ds-home')) return;
+    const host = document.createElement('div');
+    host.id = 'ds-home';
+    host.setAttribute('aria-live', 'polite');
+    // Placé après l'affiche de l'établissement : l'affiche reste en tête,
+    // le tableau de bord (statistiques, diagrammes, blocs) suit.
+    const hero = $('hero-banner');
+    if (hero && hero.parentNode === main) main.insertBefore(host, hero.nextSibling);
+    else main.insertBefore(host, main.firstChild);
   }
 
-  // Affiche la bonne zone selon que l'on est sur l'accueil ou dans un module.
-  function observeView() {
-    const main = $('main-content');
-    if (!main) return;
-
-    const sync = () => {
-      try {
-        const view = $('module-view');
-        const moduleOpen = !!(view && !view.classList.contains('hidden'));
-        const host = $('ds-home');
-        const legacy = $('legacy-dashboard');
-        const bar = document.querySelector('.legacy-bar');
-        const hero = $('page-hero');
-
-        // Le bandeau est l'en-tête de la page d'accueil : visible pour tous
-        // les rôles, masqué uniquement lorsqu'un module est ouvert.
-        if (hero) hero.classList.toggle('hidden', moduleOpen);
-        if (host) host.classList.toggle('hidden', moduleOpen);
-        if (legacy) legacy.classList.toggle('hidden', moduleOpen || !LEGACY_ROLES.includes(role()));
-        if (bar) bar.classList.toggle('hidden', moduleOpen || !LEGACY_ROLES.includes(role()));
-
-        if (!moduleOpen) {
-          mount();
-          decorateHeader();
-          if (!state.data && !state.loading) load();
-        }
-      } catch (e) {
-        console.warn('[dashboards] vue non synchronisée :', e.message);
-      }
-    };
-
-    new MutationObserver(sync).observe(main, {
-      attributes: true, subtree: true, attributeFilter: ['class'], childList: true
-    });
-    sync();
-  }
-
+  // La visibilité est pilotée par showDashboard()/showView() de app.js :
+  // plus de masquage parallèle, donc plus de conflit de classes.
   function init() {
     mount();
-    setupLegacyPanel();
-    applyLegacyVisibility();
-    observeView();
     window.DASH = { load, state };
-
     if (window.session && window.session.user) {
       decorateHeader();
       load();
     }
-
-    // La session est chargée de façon asynchrone par app.js : on attend le user.
     let tries = 0;
-    const timer = setInterval(() => {
+    const t = setInterval(() => {
       tries++;
       if (window.session && window.session.user) {
-        clearInterval(timer);
+        clearInterval(t);
         mount();
-        setupLegacyPanel();
-        applyLegacyVisibility();
         decorateHeader();
         load();
       } else if (tries > 60) {
-        clearInterval(timer);
+        clearInterval(t);
       }
     }, 500);
   }

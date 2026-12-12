@@ -28,7 +28,7 @@ async function login(page) {
   await page.fill('input[name=password]', PWD);
   await page.click('#login-submit');
   await page.waitForFunction(() => document.querySelector('#login-overlay')?.classList.contains('hidden'), null, { timeout: 20000 });
-  await page.waitForFunction(() => { const m = document.getElementById('metric-students'); return m && m.textContent !== '—'; }, null, { timeout: 20000 });
+  await page.waitForFunction(() => { const m = document.querySelector('#ds-home .mk-kpi-value'); return m && m.textContent.trim() !== '' && m.textContent.trim() !== '—'; }, null, { timeout: 20000 });
 }
 
 (async () => {

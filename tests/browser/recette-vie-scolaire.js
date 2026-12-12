@@ -30,7 +30,7 @@ async function openNav(page, key) {
   await page.fill('input[name=password]', PWD);
   await page.click('#login-submit');
   await page.waitForFunction(() => document.querySelector('#login-overlay')?.classList.contains('hidden'), null, { timeout: 20000 });
-  await page.waitForFunction(() => { const m = document.getElementById('metric-students'); return m && m.textContent !== '—'; }, null, { timeout: 20000 });
+  await page.waitForFunction(() => { const m = document.querySelector('#ds-home .mk-kpi-value'); return m && m.textContent.trim() !== '' && m.textContent.trim() !== '—'; }, null, { timeout: 20000 });
 
   // --- 1. Les trois entrées de menu existent et sont visibles
   for (const [key, label] of [['discipline', 'Discipline'], ['events', 'Calendrier'], ['tickets', 'Tickets']]) {
@@ -124,7 +124,7 @@ async function openNav(page, key) {
   await m.fill('input[name=password]', PWD);
   await m.click('#login-submit');
   await m.waitForFunction(() => document.querySelector('#login-overlay')?.classList.contains('hidden'), null, { timeout: 20000 });
-  await m.waitForFunction(() => { const x = document.getElementById('metric-students'); return x && x.textContent !== '—'; }, null, { timeout: 20000 });
+  await m.waitForFunction(() => { const x = document.querySelector('#ds-home .mk-kpi-value'); return x && x.textContent.trim() !== '' && x.textContent.trim() !== '—'; }, null, { timeout: 20000 });
 
   for (const [key, label] of [['discipline', 'Discipline'], ['events', 'Calendrier'], ['tickets', 'Tickets']]) {
     await m.click('#toggle-sidebar');

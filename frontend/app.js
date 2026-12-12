@@ -292,30 +292,17 @@ $('logout-btn').addEventListener('click', (ev) => {
 });
 
 // ---------------------------------------------------------------- Tableau de bord
-// Deux zones coexistent sur l'accueil (consolidation 2026-12) :
-//   #ds-home          vue par profil (interface mobile / Android)
-//   #legacy-dashboard tableau de bord détaillé (statistiques historiques)
-// showDashboard() ne décide plus de leur visibilité : dashboards.js applique
-// les droits du rôle. On ne touche donc qu'aux nœuds historiques hors zones.
-const dashboardNodes = () => [...document.querySelectorAll('#main-content > :not(#module-view):not(#ds-home):not(#legacy-dashboard)')];
+// Un seul tableau de bord : #ds-home (rendu par dashboards.js) + l'affiche.
+// L'ancien bloc HTML a été supprimé de index.html : plus de coexistence.
+const dashboardNodes = () => ['ds-home', 'hero-banner'].map((id) => $(id)).filter(Boolean);
 const moduleView = $('module-view');
 function showDashboard() {
   moduleView.classList.add('hidden');
   dashboardNodes().forEach((n) => n.classList.remove('hidden'));
-  const legacy = $('legacy-dashboard');
-  const bar = document.querySelector('.legacy-bar');
-  const canLegacy = session.user && ['admin', 'superadmin', 'gerant', 'accountant'].includes(session.user.role);
-  if (legacy) legacy.classList.toggle('hidden', !canLegacy);
-  if (bar) bar.classList.toggle('hidden', !canLegacy);
-  const home = $('ds-home');
-  if (home) home.classList.remove('hidden');
   setActiveNav('dashboard');
 }
 function showView() {
   dashboardNodes().forEach((n) => n.classList.add('hidden'));
-  const home = $('ds-home'); if (home) home.classList.add('hidden');
-  const legacy = $('legacy-dashboard'); if (legacy) legacy.classList.add('hidden');
-  const bar = document.querySelector('.legacy-bar'); if (bar) bar.classList.add('hidden');
   moduleView.classList.remove('hidden');
 }
 function setActiveNav(key) {
@@ -619,49 +606,18 @@ function relTime(iso) {
   return 'à l’instant';
 }
 
+// Le tableau de bord est rendu par dashboards.js (interface unique).
+// Cette fonction ne conserve que ce qui lui appartient encore : l'affiche de
+// l'établissement et le nom de l'école. Les statistiques et les diagrammes sont
+// désormais rendus par dashboards.js à partir de /api/stats/dashboard.
 async function loadDashboard() {
   loadBanner();
   try {
     const d = (await get('/api/stats/dashboard')).data;
-    // L'utilisateur a pu quitter le tableau de bord pendant le chargement :
-    // les éléments ci-dessous n'existent alors plus (null) et l'écriture échouait.
-    if (!document.getElementById('metric-students')) return;
     schoolName = d.school_name || null;
     if (!lastBannerMeta || !lastBannerMeta.title) applyBannerMeta(lastBannerMeta || {});
-    const t = d.trends || {};
-    $('metric-students').textContent = fmtNumber(d.students);
-    $('metric-teachers').textContent = fmtNumber(d.teachers);
-    $('metric-classes').textContent = fmtNumber(d.classes);
-    $('metric-payments').textContent = money(d.payments_month.total);
-    $('trend-students').innerHTML = trendPill(t.students, '%', true);
-    $('trend-teachers').innerHTML = trendPill(t.teachers, '%', true);
-    $('trend-classes').innerHTML = trendPill(t.classes, '%', true);
-    $('trend-payments').innerHTML = trendPill(t.payments, '%', true);
-    $('metric-grades').textContent = fmtNumber(d.grades);
-    $('metric-attendance').textContent = d.attendance_rate === null ? '—' : `${String(d.attendance_rate).replace('.', ',')} %`;
-    $('trend-attendance').innerHTML = trendPill(t.attendance, 'pts', false);
-    const series = d.enrolment_series || [];
-    $('enrolment-chart').innerHTML = series.some((s) => s.total > 0) ? lineChart(series)
-      : '<p class="h-full flex items-center justify-center text-sm text-slate-400 text-center px-6">Pas de donnée</p>';
-    const levels = (d.level_distribution || []).filter((r) => r.count > 0);
-    const lt = levels.reduce((a, r) => a + r.count, 0);
-    $('level-chart').innerHTML = lt ? donutChart(levels) : '<p class="h-full flex items-center justify-center text-sm text-slate-400 text-center">Pas de donnée</p>';
-    $('level-legend').innerHTML = levels.length ? levels.map((r, i) => `<li class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 min-w-0"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${LEVEL_COLORS[i % LEVEL_COLORS.length]}"></span><span class="truncate text-slate-700">${escapeHtml(r.level || 'Non renseigné')}</span></span><span class="font-semibold text-ink whitespace-nowrap">${fmtNumber(r.count)} <span class="font-normal text-slate-400">· ${Math.round((r.count / lt) * 100)} %</span></span></li>`).join('')
-      : '<li class="text-slate-400">Pas de donnée</li>';
-    $('payments-chart').innerHTML = d.payments_series.some((s) => s.total > 0) ? barChart(d.payments_series)
-      : '<p class="h-full flex items-center justify-center text-sm text-slate-400 text-center px-6">Aucun encaissement sur les 6 derniers mois.</p>';
-    const body = $('recent-payments');
-    body.innerHTML = d.recent_payments.length ? d.recent_payments.map((p, i) => `<tr><td class="py-2.5 text-slate-400">${i + 1}</td><td class="py-2.5">${escapeHtml(p.student_name)}</td><td class="py-2.5">${money(p.amount)}</td><td class="py-2.5 text-slate-500">${displayDate(p.paid_at)}</td><td class="py-2.5 text-right"><span class="px-2.5 py-0.5 rounded-full ${p.status === 'paye' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${escapeHtml(label(p.status))}</span></td></tr>`).join('')
-      : '<tr><td colspan="5" class="py-6 text-center text-slate-400">Aucun paiement enregistré.</td></tr>';
-    $('recent-activities').innerHTML = d.recent_activity.length
-      ? d.recent_activity.map((a) => `<div class="flex items-start gap-3 border-b border-slate-100 pb-2.5 last:border-0"><span class="mt-0.5 w-7 h-7 rounded-lg bg-blue-50 text-royal-600 flex items-center justify-center text-xs shrink-0"><i class="fa-solid fa-circle-check"></i></span><div class="min-w-0"><p class="text-ink font-medium truncate">${escapeHtml(activityText(a))}</p><p class="text-xs text-slate-400">${escapeHtml(a.user_name || 'Système')} · ${relTime(a.created_at)}</p></div></div>`).join('')
-      : '<p>Aucune activité enregistrée pour le moment.</p>';
   } catch (e) {
-    if (!document.getElementById('metric-students')) return;
-    ['metric-students', 'metric-teachers', 'metric-classes', 'metric-grades', 'metric-attendance', 'metric-payments'].forEach((id) => { const el = $(id); if (el) el.textContent = 'N/D'; });
-    const pc = $('payments-chart'); if (pc) pc.innerHTML = `<p class="h-full flex items-center justify-center text-sm text-red-500 text-center px-6">${escapeHtml(e.message)}</p>`;
-    const rp = $('recent-payments'); if (rp) rp.innerHTML = '<tr><td colspan="5" class="py-6 text-center text-red-500">Impossible de charger les paiements.</td></tr>';
-    const ra = $('recent-activities'); if (ra) ra.innerHTML = '<p class="text-red-500">Impossible de charger les activités.</p>';
+    /* l'affiche par défaut reste affichée ; le tableau de bord gère ses propres erreurs */
   }
 }
 
@@ -2728,7 +2684,8 @@ async function startApp() {
 }
 
 async function boot() {
-  $('today-date').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const todayEl = $('today-date');
+  if (todayEl) todayEl.textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   $('footer-year').textContent = new Date().getFullYear();
   loadHealth();
   loadPublicIdentity();

@@ -80,6 +80,22 @@
     return true;
   }
 
+  // --- Bouton « + » : ouvre le tiroir de navigation -------------------------
+  // Exigence produit : le « + » doit appeler la barre de menu (le tiroir),
+  // et NON ouvrir une zone de recherche. Il réutilise donc openSheet().
+  function buildFab() {
+    if (document.getElementById('ds-fab')) return;
+    const fab = document.createElement('button');
+    fab.id = 'ds-fab';
+    fab.type = 'button';
+    fab.className = 'ds-fab';
+    fab.setAttribute('aria-label', 'Ouvrir le menu de navigation');
+    fab.setAttribute('aria-haspopup', 'dialog');
+    fab.innerHTML = '<i class="fa-solid fa-plus" aria-hidden="true"></i>';
+    document.body.appendChild(fab);
+    fab.addEventListener('click', () => openSheet());
+  }
+
   // --- Barre d'onglets ------------------------------------------------------
   function buildTabbar() {
     if (document.getElementById('ds-tabbar')) return;
@@ -266,6 +282,7 @@
   function init() {
     if (!document.querySelector('nav [data-module]')) return; // hors application
     buildTabbar();
+    buildFab();
     applyMode();
     syncActiveTab();
 
