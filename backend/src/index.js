@@ -5,8 +5,10 @@ const express = require('express');
 const path = require('path');
 const config = require('./config');
 const db = require('./utils/db');
-const { authenticate, requireAuth, requireActiveAccount, requireSuperAdmin, requireTenant } = require('./middleware/auth');
+const { authenticate, requireAuth, requireActiveAccount, enforceReadOnlyLicense, requireSuperAdmin, requireTenant } = require('./middleware/auth');
+const { issueSessionCookie, logout } = require('./middleware/session');
 const { gateRead } = require('./utils/permissions');
+const { logStudentConsultation } = require('./utils/consultationLog');
 const { enforceQuota } = require('./middleware/quota');
 const { securityHeaders, cors, rateLimit } = require('./middleware/security');
 const { errorHandler, apiNotFound } = require('./utils/http');
@@ -35,6 +37,9 @@ function buildApi() {
   api.use('/verify', require('./modules/cards').publicVerify);
 
   api.use(authenticate);
+  // Session par cookie HttpOnly : posé à la connexion, effacé à la déconnexion (avant le routeur /auth).
+  api.post('/auth/login', issueSessionCookie);
+  api.post('/auth/logout', logout);
   api.use('/auth', require('./modules/auth')); // /login public ; /me protégé dans le module
 
   // Tout ce qui suit exige un jeton valide.
@@ -48,6 +53,7 @@ function buildApi() {
   platformRouter.use(require('./modules/identity').platformTenantIdentity);
   platformRouter.use(require('./modules/platformBanner'));
   platformRouter.use(require('./modules/platformMail'));
+  platformRouter.use(require('./modules/platformContract')); // modules du contrat, résiliation (avant platform : garde de réactivation)
   platformRouter.use(require('./modules/platform'));
   // Tableau de bord du superadmin (additif 2026-12) : agrégats de plateforme uniquement.
   platformRouter.use('/stats', require('./modules/statsHome'));
@@ -56,6 +62,10 @@ function buildApi() {
   // Routes métier : l'établissement vient uniquement du jeton ; le superadmin n'y a pas accès.
   const scoped = express.Router();
   scoped.use(requireTenant);
+<lot-a-contrat-licence
+  // Licence expirée : consultation seule (les écritures sont refusées, code license_read_only).
+  scoped.use(enforceReadOnlyLicense);
+  
   // Cloisonnement strict : une requête ne peut jamais désigner un autre établissement que celui du jeton.
   // Toute tentative (en-tête x-tenant-id, ?tenant_id=, corps tenant_id) est refusée explicitement.
   scoped.use((req, res, next) => {
@@ -68,6 +78,7 @@ function buildApi() {
     }
     return next();
   });
+main
   // Cloisonnement du portail parent : un compte « parent » n'atteint que /portal et la lecture des paramètres d'affichage.
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {
@@ -80,11 +91,15 @@ function buildApi() {
   });
   scoped.post('/students', enforceQuota('students'));
   scoped.post('/users', enforceQuota('users'));
+lot-a-contrat-licence
+  scoped.use('/license', require('./modules/license')); // état de la licence et modules du contrat (consultation)
+
   scoped.post('/parents', enforceQuota('contacts'));
+main
   scoped.use('/broadcasts', gateRead('notifications'), require('./modules/broadcasts'));
   scoped.use('/portal', require('./modules/portal'));
   scoped.use('/parents', require('./modules/parents'));
-  scoped.use('/students', gateRead('students'), require('./modules/students'));
+  scoped.use('/students', gateRead('students'), logStudentConsultation, require('./modules/students')); // consultation des dossiers tracée
   scoped.use('/classes', gateRead('classes'), require('./modules/classes'));
   scoped.use('/teachers', gateRead('teachers'), require('./modules/teachers'));
   scoped.use('/attendances', gateRead('attendances'), require('./modules/attendances'));
@@ -157,6 +172,7 @@ function buildApi() {
   scoped.use('/preferences', require('./modules/preferences'));
   const accounts = require('./modules/settings');
   scoped.use('/settings/banner/images', require('./modules/bannerImages'));
+  scoped.use('/settings/action-permissions', require('./modules/actionPermissions')); // droits par action (administrateur)
   scoped.use('/settings', accounts.settings);
   scoped.use('/users', accounts.users);
   api.use(scoped);
