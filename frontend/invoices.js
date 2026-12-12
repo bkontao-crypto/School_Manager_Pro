@@ -53,13 +53,15 @@ async function openInvoices() {
 
 async function loadInvoices() {
   const tbody = $('inv-rows'), count = $('inv-count'), err = $('inv-error');
-  if (!tbody) return;
+  if (!tbody || !count || !err) return;
+  const gone = () => !document.body.contains(tbody);
   err.textContent = '';
   tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400">Chargement…</td></tr>';
   const qs = new URLSearchParams({ limit: String(INV_PAGE), offset: String(invState.offset) });
   if (invState.status) qs.set('status', invState.status);
   try {
     const res = await get(`/api/invoices?${qs}`);
+    if (gone()) return;
     const data = rows(res), total = res.meta ? res.meta.total : data.length;
     count.textContent = `${new Intl.NumberFormat('fr-FR').format(total)} facture(s)`;
     $('inv-page').textContent = total ? `${invState.offset + 1}–${invState.offset + data.length} sur ${total}` : '';
@@ -76,6 +78,7 @@ async function loadInvoices() {
       <td class="py-3 px-3 whitespace-nowrap text-right"><button type="button" data-inv="${escapeHtml(inv.id)}" class="text-emerald-700 hover:underline font-semibold">Détail</button></td>
     </tr>`).join('') : '<tr><td colspan="8" class="py-8 text-center text-slate-400">Aucune facture.</td></tr>';
   } catch (e) {
+    if (gone()) return;
     tbody.innerHTML = ''; count.textContent = ''; err.textContent = e.message;
   }
 }

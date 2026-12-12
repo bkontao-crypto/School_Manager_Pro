@@ -35,7 +35,7 @@ async function navTo(page, key) {
   await page.click('#login-submit');
   await page.waitForSelector('nav [data-module="invoices"]', { state: 'attached', timeout: 15000 });
   // le tableau de bord initial doit finir de se charger avant de changer de vue
-  await page.waitForFunction(() => { const m = document.getElementById('metric-students'); return m && m.textContent !== '—'; }, null, { timeout: 15000 });
+  await page.waitForFunction(() => { const m = document.querySelector('#ds-home .mk-kpi-value'); return m && m.textContent.trim() !== '' && m.textContent.trim() !== '—'; }, null, { timeout: 15000 });
 
   await navTo(page, 'invoices');
   await page.waitForSelector('#inv-new', { timeout: 10000 });

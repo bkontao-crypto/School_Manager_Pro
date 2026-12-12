@@ -30,6 +30,12 @@ function buildApi() {
   // Public : identité de la plateforme (nom, slogan, logo) pour la page de connexion.
   api.use('/identity', require('./modules/identity').publicRouter);
 
+  // Public : vitrine d'un établissement et préinscription en ligne (aucune donnée d'élève).
+  api.use('/public', require('./modules/publicSite').publicRouter);
+
+  // Public : vérification d'authenticité d'une carte ou d'un document par son jeton QR.
+  api.use('/verify', require('./modules/cards').publicVerify);
+
   api.use(authenticate);
   // Session par cookie HttpOnly : posé à la connexion, effacé à la déconnexion (avant le routeur /auth).
   api.post('/auth/login', issueSessionCookie);
@@ -49,24 +55,47 @@ function buildApi() {
   platformRouter.use(require('./modules/platformMail'));
   platformRouter.use(require('./modules/platformContract')); // modules du contrat, résiliation (avant platform : garde de réactivation)
   platformRouter.use(require('./modules/platform'));
+  // Tableau de bord du superadmin (additif 2026-12) : agrégats de plateforme uniquement.
+  platformRouter.use('/stats', require('./modules/statsHome'));
   api.use('/platform', platformRouter);
 
   // Routes métier : l'établissement vient uniquement du jeton ; le superadmin n'y a pas accès.
   const scoped = express.Router();
   scoped.use(requireTenant);
+<lot-a-contrat-licence
   // Licence expirée : consultation seule (les écritures sont refusées, code license_read_only).
   scoped.use(enforceReadOnlyLicense);
+  
+  // Cloisonnement strict : une requête ne peut jamais désigner un autre établissement que celui du jeton.
+  // Toute tentative (en-tête x-tenant-id, ?tenant_id=, corps tenant_id) est refusée explicitement.
+  scoped.use((req, res, next) => {
+    if (req.path.startsWith('/online-payments/webhook')) return next();
+    const claimed = [req.headers['x-tenant-id'], req.query.tenant_id, req.query.tenantId,
+      req.body && req.body.tenant_id, req.body && req.body.tenantId]
+      .filter((v) => v !== undefined && v !== null && v !== '');
+    if (claimed.some((v) => String(v) !== String(req.tenantId))) {
+      return res.status(403).json({ error: 'Accès refusé : cet établissement n’est pas le vôtre.', code: 'foreign_tenant' });
+    }
+    return next();
+  });
+main
   // Cloisonnement du portail parent : un compte « parent » n'atteint que /portal et la lecture des paramètres d'affichage.
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {
-      const ok = req.path.startsWith('/portal') || (req.method === 'GET' && req.path.startsWith('/settings'));
+      const ok = req.path.startsWith('/portal') || req.path.startsWith('/help')
+        || (req.method === 'GET' && (req.path.startsWith('/settings') || req.path.startsWith('/events')
+             || req.path.startsWith('/stats/home')));
       if (!ok) return res.status(403).json({ error: 'Accès réservé au portail parent.', code: 'parent_portal_only' });
     }
     next();
   });
   scoped.post('/students', enforceQuota('students'));
   scoped.post('/users', enforceQuota('users'));
+lot-a-contrat-licence
   scoped.use('/license', require('./modules/license')); // état de la licence et modules du contrat (consultation)
+
+  scoped.post('/parents', enforceQuota('contacts'));
+main
   scoped.use('/broadcasts', gateRead('notifications'), require('./modules/broadcasts'));
   scoped.use('/portal', require('./modules/portal'));
   scoped.use('/parents', require('./modules/parents'));
@@ -83,12 +112,64 @@ function buildApi() {
   scoped.use('/notifications', gateRead('notifications'), require('./modules/notifications'));
   scoped.use('/hr', gateRead('hr'), require('./modules/hr'));
   scoped.use('/stats', require('./modules/stats'));
+  // Tableau de bord multi-profils (additif 2026-12) : /api/stats/home.
+  scoped.use('/stats', require('./modules/statsHome'));
   scoped.use('/library', gateRead('library'), require('./modules/library'));
   scoped.use('/canteen', gateRead('canteen'), require('./modules/canteen'));
   scoped.use('/transport', gateRead('transport'), require('./modules/transport'));
   scoped.use('/periods', gateRead('periods'), require('./modules/periods'));
+  // Conformité (ordonnance Art. 60 et 71) : consentements et journal des consultations de dossiers de mineurs.
+  scoped.use('/consents', gateRead('consents'), require('./modules/consents'));
   scoped.use('/timetable', gateRead('timetable'), require('./modules/timetable'));
   scoped.use('/reports', gateRead('reports'), require('./modules/reports'));
+  // Vie scolaire (ordonnance Art. 22, 31, 34) : discipline, calendrier, tickets.
+  scoped.use('/discipline', gateRead('discipline'), require('./modules/discipline'));
+  scoped.use('/events', gateRead('events'), require('./modules/events'));
+  scoped.use('/tickets', gateRead('tickets'), require('./modules/tickets'));
+  // Aide & Support : version + coordonnées de support (aucune donnée métier). Ouvert à tous les rôles connectés.
+  scoped.use('/help', require('./modules/help'));
+
+  // ---------------------------------------------------------------------------------------------
+  // Compléments (migration 040) : fonctionnalités partielles ou non faites du suivi.
+  // ---------------------------------------------------------------------------------------------
+  // Accès et profils : 19 profils, droits par action, périmètres, validation hiérarchique.
+  scoped.use('/access', require('./modules/access'));
+  // Paiement en ligne Orange Money / Moov Money (adaptateur configurable, webhook signé).
+  scoped.use('/online-payments', gateRead('payments'), require('./modules/onlinePayments'));
+  // Notifications : modèles, file de reprise, fournisseurs, abonnements push.
+  scoped.use('/notification-center', gateRead('notifications'), require('./modules/notificationCenter'));
+  // Messagerie : pièces jointes, notes vocales, présence, modération, mises à jour incrémentales.
+  scoped.use('/messaging', gateRead('messages'), require('./modules/messaging'));
+  // RH : paie, congés, recrutement.
+  scoped.use('/hr-extras', gateRead('hr'), require('./modules/hrExtras'));
+  // Stocks : achats, mouvements, inventaire, équipement durable.
+  scoped.use('/stocks-extras', gateRead('stocks'), require('./modules/stocksExtras'));
+  // Transport : flotte détaillée (carburant, assurance, maintenance, contrôle technique).
+  scoped.use('/fleet', gateRead('transport'), require('./modules/fleet'));
+  // Délibérations : conseil de classe, rattrapages, comptes rendus, actions, admissibilité.
+  scoped.use('/deliberations', gateRead('grades'), require('./modules/deliberations'));
+  // Emploi du temps intelligent : disponibilités, volumes horaires, génération, publication.
+  scoped.use('/timetable-planner', gateRead('timetable'), require('./modules/timetablePlanner'));
+  // Multi-établissements : groupes, consolidation, personnel partagé, transferts, stocks mutualisés.
+  scoped.use('/groups', require('./modules/schoolGroups'));
+  // LMS : cours en ligne, leçons, inscriptions, progression.
+  scoped.use('/lms', gateRead('grades'), require('./modules/lms'));
+  // Portefeuille scolaire : solde, crédits, débits, remboursements.
+  scoped.use('/wallets', gateRead('payments'), require('./modules/wallets'));
+  // Cartes d'élève et QR d'authenticité de documents.
+  scoped.use('/cards', gateRead('students'), require('./modules/cards'));
+  // Import en masse, passage / redoublement, historique des lots.
+  scoped.use('/bulk', gateRead('students'), require('./modules/bulk'));
+  // Vitrine publique (paramétrage interne) et préinscriptions.
+  scoped.use('/public-site', require('./modules/publicSite'));
+  // Assistant de configuration guidé (18 étapes).
+  scoped.use('/setup', require('./modules/setupWizard'));
+  // Intelligence : alertes, analyse comparative, performance enseignants, finance, RH, assistant IA.
+  scoped.use('/intelligence', require('./modules/intelligence'));
+  // Sécurité : MFA, sessions révocables, sauvegardes et contrôle d'intégrité.
+  scoped.use('/security', require('./modules/securityCenter'));
+  // Préférences : thème et langue.
+  scoped.use('/preferences', require('./modules/preferences'));
   const accounts = require('./modules/settings');
   scoped.use('/settings/banner/images', require('./modules/bannerImages'));
   scoped.use('/settings/action-permissions', require('./modules/actionPermissions')); // droits par action (administrateur)
@@ -131,6 +212,31 @@ if (require.main === module) {
     console.log(`SCHOOL MANAGER PRO v${config.version} démarré sur le port ${config.port}`);
   });
   require('./utils/reminders').startScheduler();
+
+  // Garde-fou de démarrage : prévient immédiatement si le schéma est incomplet,
+  // au lieu de laisser chaque écran renvoyer « Erreur interne du serveur ».
+  (async () => {
+    try {
+      const r = await db.query("SELECT to_regclass('public.schema_migrations') AS t");
+      if (!r.rows[0].t) {
+        console.warn('[schéma] table schema_migrations absente : aucune migration appliquée. Lancez « npm run migrate ».');
+        return;
+      }
+      const applied = await db.query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1');
+      const last = applied.rows[0] && applied.rows[0].version;
+      const fs = require('fs');
+      const dir = path.join(__dirname, '../../database/migrations');
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+      const expected = files[files.length - 1];
+      if (last !== expected) {
+        console.warn(`[schéma] base non à jour : dernière migration appliquée = ${last || 'aucune'}, attendue = ${expected}. Lancez « npm run migrate ».`);
+      } else {
+        console.log(`[schéma] à jour (${last}).`);
+      }
+    } catch (e) {
+      console.warn('[schéma] vérification impossible :', e.message);
+    }
+  })();
 
   let closing = false;
   const shutdown = (signal) => {

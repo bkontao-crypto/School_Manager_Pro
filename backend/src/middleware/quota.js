@@ -10,6 +10,11 @@ const QUERIES = {
   users: {
     label: 'utilisateurs',
     sql: `SELECT t.max_users AS max, (SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.is_active AND u.role <> 'parent') AS used FROM tenants t WHERE t.id = $1`
+  },
+  // Quota « contacts » : responsables (parents/tuteurs) rattachés à au moins un élève.
+  contacts: {
+    label: 'contacts (responsables)',
+    sql: `SELECT t.max_contacts AS max, (SELECT count(*) FROM parents p WHERE p.tenant_id = t.id) AS used FROM tenants t WHERE t.id = $1`
   }
 };
 

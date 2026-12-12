@@ -1,6 +1,6 @@
 {
   "name": "school-manager-pro",
-  "version": "2.22.0",
+  "version": "2.27.0",
   "description": "SCHOOL MANAGER PRO - ERP scolaire universel",
   "private": true,
   "main": "backend/src/index.js",
@@ -13,7 +13,12 @@
     "seed": "node scripts/seed.js",
     "create-user": "node scripts/create-user.js",
     "build:css": "node scripts/build-css.mjs",
+    lot-a-contrat-licence
     "test": "node --test tests/unit/core.test.js tests/unit/image.test.js tests/unit/smtp.test.js tests/unit/pdf.test.js tests/unit/license-contract.test.js tests/unit/actions.test.js tests/unit/security-session.test.js",
+
+    "test": "node --test tests/unit/core.test.js tests/unit/image.test.js tests/unit/smtp.test.js tests/unit/pdf.test.js",
+    "test:coexistence": "node tests/browser/recette-coexistence.js",
+    main
     "test:integration": "node --test tests/integration/api.test.js"
   },
   "dependencies": {

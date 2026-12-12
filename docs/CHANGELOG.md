@@ -1,5 +1,61 @@
 # Changelog
 
+## [2.26.0] - 2026-12-06 — Sécurité et conformité : journal des mineurs, consentements, quota partagé
+- **Journal de consultation des dossiers de mineurs** (ordonnance Art. 71) : toute lecture du dossier, du bulletin ou de la photo d'un élève **mineur** laisse une trace (qui, quel élève, quelle route, quand, depuis quelle adresse). Table dédiée `minor_record_access` (migration 038), séparée du journal d'audit général pour pouvoir être purgée selon une durée de conservation propre. La date de naissance est lue en base, jamais fournie par le client ; un élève majeur n'est pas journalisé. L'écriture est « au mieux » : un échec de journalisation ne bloque jamais la consultation.
+- **Gestion des consentements** (Art. 60) : consentements explicites par élève et par type (image, sortie, soins, données, transport, autre), avec auteur, lien de parenté, preuve et observations. **Un retrait ne supprime pas la ligne : il la date** (`withdrawn_at`), ce qui conserve la preuve ; un second retrait est refusé (409). Un seul consentement actif par (élève, type), garanti par un index unique partiel. Synthèse par élève pour repérer les dossiers incomplets. Écriture réservée au gérant (l'administrateur a toujours tous les droits), lecture ouverte.
+- **Écran « Consentements »** : deux onglets (consentements enregistrés / journal des consultations), formulaire d'enregistrement, retrait avec confirmation, panneau « dossiers incomplets ».
+- **Limitation de débit partagée entre instances** (`RATE_LIMIT_STORE=postgres`, migration 039) : les compteurs vivent dans `rate_limit_hits` et sont incrémentés en une instruction atomique (`INSERT … ON CONFLICT DO UPDATE`), donc plusieurs instances derrière un répartiteur partagent le même quota au lieu d'en autoriser chacune le plafond complet. En cas d'erreur base, la requête passe : une panne du compteur ne coupe pas le service.
+- **Audit des dépendances exploitable en intégration** : `scripts/audit-deps.js` résume `npm audit` par gravité, échoue (code 1) sur une vulnérabilité élevée ou critique non traitée, et accepte des exceptions justifiées et datées (`audit-exceptions.json`).
+- Tests : 32 unitaires, **130** d'intégration (5 nouveaux : journal mineur/majeur, bulletin, consentements et preuve, droits, quota partagé). Recette navigateur `tests/browser/recette-securite.js` : **19/19** (desktop + 390 px, aucune erreur JS, aucune violation CSP, aucun débordement).
+- Migrations 038 et 039, additives.
+
+## [2.25.0] - 2026-12-06 — Présences hors connexion et synchronisation
+Ordonnance §8.5 : « saisie hors ligne, synchronisation au retour de connexion, gestion des conflits ». Migration **037** (additive).
+
+- **Saisie hors ligne** — `frontend/offline-attendance.js`, écran « Appel de la classe ».
+  - L'appel se fait entièrement sur l'appareil ; chaque saisie rejoint une file locale (`localStorage`).
+  - **Ce qui est stocké sur l'appareil** : identifiants techniques (élève, classe, date, statut, heure d'observation) uniquement — **aucun nom, aucun jeton, aucune donnée sensible**. La file est **purgée à la déconnexion**.
+  - Bandeau permanent indiquant l'état du réseau et le nombre de saisies en attente ; pastille dans le menu.
+  - Envoi automatique au retour du réseau (`online`), plus un bouton « Synchroniser ».
+- **Synchronisation idempotente** — `POST /api/attendances/sync`.
+  - Chaque saisie porte un `client_id` (UUID) ; un index unique `(tenant_id, client_id)` garantit qu'un renvoi ne crée pas de doublon. Un rejeu est signalé `replayed: true`.
+  - Lot de 500 saisies maximum ; chaque entrée est validée et l'élève doit appartenir à l'établissement du jeton (sinon `rejected`).
+  - Chaque lot est journalisé dans `attendance_sync_batches` (total, appliquées, conflits, rejetées) et visible dans l'écran « Synchronisation ».
+- **Gestion des conflits** — arbitrage explicite, jamais d'écrasement silencieux.
+  - Si la ligne serveur a été modifiée **après** l'heure d'observation de l'appareil, la saisie n'est pas appliquée : elle revient `conflict` avec l'état du serveur.
+  - L'utilisateur voit les deux valeurs et choisit : « Garder ma saisie » (renvoi explicite, horodaté maintenant) ou « Garder celle du serveur ».
+  - Une saisie observée **après** la modification serveur s'applique normalement (`replaced: true`).
+- **Correction d'une présence** — `PATCH /api/attendances/:id` (statut, motif, classe). Cette route **n'existait pas** : sans elle, aucune correction n'était possible, ni en ligne ni pour arbitrer un conflit. `updated_at` avance à chaque modification et sert d'horloge d'arbitrage.
+- **Service worker** : `offline-attendance.js` ajouté à la coquille mise en cache.
+- Tests : 32 unitaires, **132** d'intégration (4 nouveaux : lot appliqué et rejoué, rejets et isolation, arbitrage de conflit, contrôle des droits). Recette navigateur `tests/browser/recette-hors-ligne.js` : **13/13** avec **coupure réseau réelle** (`context.setOffline`), vérifiant notamment qu'aucun nom d'élève n'est écrit sur l'appareil.
+
+## [2.24.0] - 2026-12-06 — Vie scolaire : discipline, calendrier, tickets
+Répond aux exigences de l'ordonnance restées non documentées comme réalisées : **Art. 22** (discipline), **Art. 31** (calendrier et événements), **Art. 34** (tickets de demandes et d'incidents). Migration **036** (additive, aucune table existante modifiée).
+
+- **Discipline (Art. 22)** — `backend/src/modules/discipline.js`, écran « Discipline ».
+  - `GET /api/discipline` (filtres élève, classe, statut, gravité, motif, période ; pagination), `GET /api/discipline/summary` (classement par incidents graves puis par volume), `POST`, `PATCH /:id` (mise à jour partielle : sanction, dates, statut), `DELETE /:id`.
+  - Un incident est rattaché à un élève **de l'établissement du jeton** (clé composite `(student_id, tenant_id)`) ; un élève d'un autre établissement renvoie 422, jamais 404 silencieux.
+  - Sanction facultative avec période ; une fin antérieure au début est refusée (400), y compris en mise à jour partielle où l'autre date vient de la base.
+  - Écriture par défaut : enseignant et gérant ; le rôle `user` reste en lecture.
+- **Calendrier et événements (Art. 31)** — `backend/src/modules/events.js`, écran « Calendrier ».
+  - `GET /api/events` (période `from`/`to` inclusive, catégorie, classe, audience), `GET /api/events/upcoming` (30 jours), `POST`, `PATCH /:id`, `DELETE /:id`.
+  - Horodatages ISO 8601 validés ; fin antérieure au début refusée ; un événement sans classe ou d'audience « tous » apparaît dans les filtres classe et audience correspondants.
+  - Le portail parent peut lire les événements (`GET /events` autorisé dans le cloisonnement), sans accès en écriture.
+- **Tickets de demandes et d'incidents (Art. 34)** — `backend/src/modules/tickets.js`, écran « Tickets ».
+  - Référence **TCK-000001** par établissement, attribuée par `tenant_counters` **dans la même transaction** que l'insertion : deux créations simultanées ne peuvent pas obtenir le même numéro.
+  - `GET /api/tickets` (statut, priorité, catégorie, affectation, `mine=1`), `GET /api/tickets/:id` (avec fil), `POST`, `PATCH /:id` (statut, priorité, affectation ; `resolved_at` horodaté puis remis à NULL à la réouverture), `POST /:id/messages`, `DELETE /:id`.
+  - Tri par priorité (urgente d'abord) puis par date ; un ticket **clos** refuse les nouveaux messages (409).
+  - Écriture ouverte à tous les rôles de la matrice (tout le monde peut ouvrir un ticket).
+- **Permissions** : trois modules ajoutés à la matrice (`discipline`, `events`, `tickets`), donc configurables par l'administrateur dans Paramètres → Permissions.
+- **Interface** : trois écrans réels (listes, filtres, formulaires, fiche d'incident avec sanction, fil de ticket avec changement de statut), entrées de menu dans « Gestion académique » (Discipline, Calendrier) et « Communications » (Tickets).
+- Tests : 32 unitaires, **128** d'intégration (3 nouveaux blocs : discipline, calendrier, tickets — isolation entre établissements, références séquentielles, refus des dates incohérentes, ticket clos). Recette navigateur `tests/browser/recette-vie-scolaire.js` : **23/23** (desktop + 390 px, aucune erreur JS, aucune violation CSP, aucun débordement).
+
+## [2.23.0] - 2026-12-06 — Aide & Support et affiche d'accueil sur téléphone
+- **Écran « Aide & Support »** (entrée de menu qui affichait « À venir ») : coordonnées du support renseignées par l'exploitant (`SUPPORT_EMAIL`, `SUPPORT_PHONE`, `SUPPORT_HOURS`), informations de diagnostic (version, établissement, rôle, compte) et bouton « Copier ces informations ». `GET /api/help` (nouveau module `backend/src/modules/help.js`) : accessible à tous les rôles connectés, y compris le parent (le cloisonnement du portail autorise désormais `/help`), refusé sans jeton (401). Aucune donnée métier n'est exposée. Sans configuration, l'écran l'indique explicitement au lieu d'afficher un contact inventé.
+- **Affiche d'accueil sur téléphone** : sous 768 px, l'image passe au-dessus et le texte en dessous (plus de texte superposé à l'illustration, point resté ouvert dans `AUDIT_SUIVI`). Vérifié à 390 px : aucun débordement horizontal, image de 144 px, texte sous l'image.
+- Tests : 32 unitaires, **125** d'intégration (3 nouveaux pour `/api/help` : contact par défaut, contact configuré, accès par rôle dont parent). Recette navigateur `tests/browser/recette-aide.js` : 13/13.
+- Aucune migration, aucun changement de schéma.
+
 ## [2.22.0] - 2026-11-15 — Affichage sur téléphone
 - Revue des écrans à 390 px de large (connexion, tableau de bord, élèves, paiements, communication, emploi du temps, paramètres, rapports, fiche élève, bulletin) : plus aucun débordement horizontal.
 - **Menu latéral** : sur écran étroit (< 1024 px) il devient un panneau par-dessus le contenu, fermé au départ, avec fond cliquable et fermeture par la touche Échap ou au choix d'une rubrique ; sur grand écran, comportement inchangé.

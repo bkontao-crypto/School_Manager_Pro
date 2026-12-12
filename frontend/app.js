@@ -8,6 +8,7 @@ const fmtNumber = (n) => new Intl.NumberFormat('fr-FR').format(Number(n || 0));
 const money = (n) => `${fmtNumber(n)} F`;
 const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const displayDate = (v) => (v ? new Date(v).toLocaleDateString('fr-FR') : '—');
+const dateTime = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const renderCell = (v, fmt) => (v === null || v === undefined || v === '' ? '—' : escapeHtml(fmt ? fmt(v) : v));
 const cell = (v) => escapeHtml(v === null || v === undefined || v === '' ? '—' : v);
 
@@ -18,6 +19,10 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) { /* stockage indisponible */ } }
 };
 const session = { token: store.get('smp.token'), tenantId: store.get('smp.tenantId'), user: null };
+// Une déclaration « const » n'est pas exposée sur l'objet global : les scripts
+// complémentaires (shell.js, dashboards.js) lisent donc la session par ici.
+// Même référence : toute mise à jour de session.user reste visible.
+window.session = session;
 
 const ROLE_LABELS = { superadmin: 'Super administrateur', admin: 'Administrateur', gerant: 'Gérant', teacher: 'Enseignant', accountant: 'Comptable', staff: 'Personnel', parent: 'Parent', user: 'Utilisateur' };
 // Niveau d'accès au module (none / read / write) pour l'utilisateur connecté ; l'administrateur a tout.
@@ -235,6 +240,8 @@ function showLogin(message) {
 function endSession(message) {
   session.token = null; session.user = null;
   store.del('smp.token');
+  // Les saisies hors ligne ne survivent pas à la déconnexion : elles appartiennent à la session qui les a faites.
+  if (typeof purgeOfflineQueue === 'function') purgeOfflineQueue();
   $('login-overlay').classList.remove('hidden');
   $('login-error').textContent = message || 'Session terminée. Veuillez vous reconnecter.';
   lastBannerMeta = null; loadPublicIdentity();
@@ -285,14 +292,19 @@ $('logout-btn').addEventListener('click', (ev) => {
 });
 
 // ---------------------------------------------------------------- Tableau de bord
-const dashboardNodes = () => [...document.querySelectorAll('#main-content > :not(#module-view)')];
+// Un seul tableau de bord : #ds-home (rendu par dashboards.js) + l'affiche.
+// L'ancien bloc HTML a été supprimé de index.html : plus de coexistence.
+const dashboardNodes = () => ['ds-home', 'hero-banner'].map((id) => $(id)).filter(Boolean);
 const moduleView = $('module-view');
 function showDashboard() {
   moduleView.classList.add('hidden');
   dashboardNodes().forEach((n) => n.classList.remove('hidden'));
   setActiveNav('dashboard');
 }
-function showView() { dashboardNodes().forEach((n) => n.classList.add('hidden')); moduleView.classList.remove('hidden'); }
+function showView() {
+  dashboardNodes().forEach((n) => n.classList.add('hidden'));
+  moduleView.classList.remove('hidden');
+}
 function setActiveNav(key) {
   document.querySelectorAll('nav [data-module]').forEach((a) => {
     const on = a.dataset.module === key;
@@ -594,45 +606,18 @@ function relTime(iso) {
   return 'à l’instant';
 }
 
+// Le tableau de bord est rendu par dashboards.js (interface unique).
+// Cette fonction ne conserve que ce qui lui appartient encore : l'affiche de
+// l'établissement et le nom de l'école. Les statistiques et les diagrammes sont
+// désormais rendus par dashboards.js à partir de /api/stats/dashboard.
 async function loadDashboard() {
   loadBanner();
   try {
     const d = (await get('/api/stats/dashboard')).data;
     schoolName = d.school_name || null;
     if (!lastBannerMeta || !lastBannerMeta.title) applyBannerMeta(lastBannerMeta || {});
-    const t = d.trends || {};
-    $('metric-students').textContent = fmtNumber(d.students);
-    $('metric-teachers').textContent = fmtNumber(d.teachers);
-    $('metric-classes').textContent = fmtNumber(d.classes);
-    $('metric-payments').textContent = money(d.payments_month.total);
-    $('trend-students').innerHTML = trendPill(t.students, '%', true);
-    $('trend-teachers').innerHTML = trendPill(t.teachers, '%', true);
-    $('trend-classes').innerHTML = trendPill(t.classes, '%', true);
-    $('trend-payments').innerHTML = trendPill(t.payments, '%', true);
-    $('metric-grades').textContent = fmtNumber(d.grades);
-    $('metric-attendance').textContent = d.attendance_rate === null ? '—' : `${String(d.attendance_rate).replace('.', ',')} %`;
-    $('trend-attendance').innerHTML = trendPill(t.attendance, 'pts', false);
-    const series = d.enrolment_series || [];
-    $('enrolment-chart').innerHTML = series.some((s) => s.total > 0) ? lineChart(series)
-      : '<p class="h-full flex items-center justify-center text-sm text-slate-400 text-center px-6">Pas de donnée</p>';
-    const levels = (d.level_distribution || []).filter((r) => r.count > 0);
-    const lt = levels.reduce((a, r) => a + r.count, 0);
-    $('level-chart').innerHTML = lt ? donutChart(levels) : '<p class="h-full flex items-center justify-center text-sm text-slate-400 text-center">Pas de donnée</p>';
-    $('level-legend').innerHTML = levels.length ? levels.map((r, i) => `<li class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 min-w-0"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${LEVEL_COLORS[i % LEVEL_COLORS.length]}"></span><span class="truncate text-slate-700">${escapeHtml(r.level || 'Non renseigné')}</span></span><span class="font-semibold text-ink whitespace-nowrap">${fmtNumber(r.count)} <span class="font-normal text-slate-400">· ${Math.round((r.count / lt) * 100)} %</span></span></li>`).join('')
-      : '<li class="text-slate-400">Pas de donnée</li>';
-    $('payments-chart').innerHTML = d.payments_series.some((s) => s.total > 0) ? barChart(d.payments_series)
-      : '<p class="h-full flex items-center justify-center text-sm text-slate-400 text-center px-6">Aucun encaissement sur les 6 derniers mois.</p>';
-    const body = $('recent-payments');
-    body.innerHTML = d.recent_payments.length ? d.recent_payments.map((p, i) => `<tr><td class="py-2.5 text-slate-400">${i + 1}</td><td class="py-2.5">${escapeHtml(p.student_name)}</td><td class="py-2.5">${money(p.amount)}</td><td class="py-2.5 text-slate-500">${displayDate(p.paid_at)}</td><td class="py-2.5 text-right"><span class="px-2.5 py-0.5 rounded-full ${p.status === 'paye' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${escapeHtml(label(p.status))}</span></td></tr>`).join('')
-      : '<tr><td colspan="5" class="py-6 text-center text-slate-400">Aucun paiement enregistré.</td></tr>';
-    $('recent-activities').innerHTML = d.recent_activity.length
-      ? d.recent_activity.map((a) => `<div class="flex items-start gap-3 border-b border-slate-100 pb-2.5 last:border-0"><span class="mt-0.5 w-7 h-7 rounded-lg bg-blue-50 text-royal-600 flex items-center justify-center text-xs shrink-0"><i class="fa-solid fa-circle-check"></i></span><div class="min-w-0"><p class="text-ink font-medium truncate">${escapeHtml(activityText(a))}</p><p class="text-xs text-slate-400">${escapeHtml(a.user_name || 'Système')} · ${relTime(a.created_at)}</p></div></div>`).join('')
-      : '<p>Aucune activité enregistrée pour le moment.</p>';
   } catch (e) {
-    ['metric-students', 'metric-teachers', 'metric-classes', 'metric-grades', 'metric-attendance', 'metric-payments'].forEach((id) => { $(id).textContent = 'N/D'; });
-    $('payments-chart').innerHTML = `<p class="h-full flex items-center justify-center text-sm text-red-500 text-center px-6">${escapeHtml(e.message)}</p>`;
-    $('recent-payments').innerHTML = '<tr><td colspan="5" class="py-6 text-center text-red-500">Impossible de charger les paiements.</td></tr>';
-    $('recent-activities').innerHTML = '<p class="text-red-500">Impossible de charger les activités.</p>';
+    /* l'affiche par défaut reste affichée ; le tableau de bord gère ses propres erreurs */
   }
 }
 
@@ -846,6 +831,18 @@ async function openModule(key, opts = {}) {
   if (key === 'reports') return openReports();
   if (key === 'settings') return openSettings();
   if (key === 'invoices') return openInvoices(opts);
+  if (key === 'help') return openHelp();
+  if (key === 'discipline') return openDiscipline();
+  if (key === 'events') return openEvents();
+  if (key === 'tickets') return openTickets();
+  if (key === 'attendance-roll') return openAttendanceRoll();
+  if (key === 'sync-status') return openSyncStatus();
+  if (key === 'consents') return openConsents();
+  // Écrans des compléments (migration 040), définis dans modules-extra.js.
+  if (window.EXTRA_SCREENS && window.EXTRA_SCREENS[key]) {
+    moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+    return window.EXTRA_SCREENS[key]().catch((e) => { moduleView.innerHTML = `<p class="p-6 text-red-600">${escapeHtml(e.message || 'Erreur de chargement')}</p>`; });
+  }
   if (!cfg) { moduleView.innerHTML = '<p class="p-6 text-slate-500">Section inconnue.</p>'; return; }
   const EXPORTABLE = { students: 'eleves.csv', grades: 'notes.csv', payments: 'paiements.csv' };
   if (listState.key !== key) { listState.key = key; listState.offset = 0; listState.q = ''; }
@@ -869,16 +866,21 @@ async function openModule(key, opts = {}) {
 
   async function refresh() {
     const tbody = $('module-rows'), count = $('module-count'), err = $('module-error');
+    // L'écran a pu être remplacé pendant un chargement : on n'écrit jamais dans un DOM détaché.
+    if (!tbody || !count || !err) return;
+    const gone = () => !document.body.contains(tbody);
     tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-slate-400">Chargement…</td></tr>`; err.textContent = '';
     const join = cfg.endpoint.includes('?') ? '&' : '?';
     try {
       const res = await get(`${cfg.endpoint}${join}limit=${PAGE}&offset=${listState.offset}${listState.q ? `&q=${encodeURIComponent(listState.q)}` : ''}`);
+      if (gone()) return;
       const data = rows(res), total = res.meta ? res.meta.total : data.length;
       count.textContent = `${fmtNumber(total)} enregistrement(s)`;
       $('page-info').textContent = total ? `${listState.offset + 1}–${listState.offset + data.length} sur ${fmtNumber(total)}` : '';
       $('page-prev').disabled = listState.offset === 0;
       $('page-next').disabled = listState.offset + data.length >= total;
       const myPending = key === 'grades' ? Object.fromEntries(rows(await get('/api/grades/corrections/mine')).map((c) => [c.grade_id, c.id])) : {};
+      if (gone()) return;
       tbody.innerHTML = data.length ? data.map((item) => `<tr class="border-b border-slate-100 hover:bg-slate-50/70">${cfg.columns.map(([k, , fmt]) => `<td class="py-3 px-3 first:pl-4 text-slate-700 whitespace-nowrap">${renderCell(item[k], fmt)}</td>`).join('')}${key === 'students'
         ? `<td class="py-3 pr-2 whitespace-nowrap"><button type="button" data-act="profile" data-id="${escapeHtml(item.id)}" class="text-emerald-700 hover:underline mr-3">Dossier</button>${writable ? `<button type="button" data-act="edit" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline mr-3">Modifier</button><button type="button" data-act="delete" data-id="${escapeHtml(item.id)}" class="text-red-600 hover:underline">Supprimer</button>` : ''}</td>` : key === 'payments' ? `<td class="py-3 pr-2">${item.status === 'paye' ? `<button type="button" data-act="receipt" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline"><i class="fa-solid fa-file-pdf mr-1"></i>Reçu</button>` : ''}</td>` : key === 'documents' ? `<td class="py-3 pr-2 whitespace-nowrap">${item.original_name ? `<button type="button" data-act="download" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline mr-3">Télécharger</button>` : ''}${writable && !item.original_name ? `<button type="button" data-act="upload" data-id="${escapeHtml(item.id)}" class="text-emerald-700 hover:underline">Joindre un fichier</button>` : ''}</td>` : key === 'grades' ? `<td class="py-3 pr-2 whitespace-nowrap">${item.status === 'saisie' && session.user.role === 'admin' ? `<button type="button" data-act="validate" data-id="${escapeHtml(item.id)}" class="text-emerald-700 hover:underline mr-3">Valider</button><button type="button" data-act="cancel" data-id="${escapeHtml(item.id)}" class="text-red-600 hover:underline">Annuler</button>` : ''}${item.status === 'validee' && writable ? (myPending[item.id] ? `<button type="button" data-act="withdraw" data-id="${escapeHtml(item.id)}" data-cid="${escapeHtml(myPending[item.id])}" class="text-slate-600 hover:underline">Retirer ma demande</button>` : `<button type="button" data-act="correct" data-id="${escapeHtml(item.id)}" class="text-blue-600 hover:underline">Corriger</button>`) : ''}</td>` : ''}</tr>`).join('')
         : `<tr><td colspan="${colSpan}" class="py-8 text-center text-slate-400">Aucun enregistrement.</td></tr>`;
@@ -951,7 +953,10 @@ async function openModule(key, opts = {}) {
           }
         };
       }
-    } catch (e) { count.textContent = 'Indisponible'; $('page-info').textContent = ''; tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-red-500">Impossible de charger les données.</td></tr>`; err.textContent = e.message; }
+    } catch (e) {
+      if (gone()) return;
+      count.textContent = 'Indisponible'; $('page-info').textContent = ''; tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-red-500">Impossible de charger les données.</td></tr>`; err.textContent = e.message;
+    }
   }
   async function add() {
     const ok = await formModal({ title: `Ajouter — ${cfg.title.toLowerCase()}`, fields: cfg.fields, onSubmit: (v) => api('POST', cfg.endpoint, v) });
@@ -1061,17 +1066,18 @@ async function openTimetable(opts = {}) {
   syncMode();
 
   async function draw() {
-    const grid = $('tt-grid'); $('tt-error').textContent = '';
+    const grid = $('tt-grid'); if (!grid) return; $('tt-error').textContent = '';
     const byTeacher = ttState.mode === 'teacher';
     if (!byTeacher && !ttState.classId) { grid.innerHTML = '<p class="p-4 text-slate-400">Créez d’abord une classe pour planifier ses cours.</p>'; return; }
     if (byTeacher && !ttState.teacherId) { grid.innerHTML = '<p class="p-4 text-slate-400">Aucun enseignant enregistré.</p>'; return; }
     grid.innerHTML = '<p class="p-4 text-slate-400">Chargement…</p>';
     try {
       const slots = rows(await get(`/api/timetable?${byTeacher ? `teacher_id=${encodeURIComponent(ttState.teacherId)}` : `class_id=${encodeURIComponent(ttState.classId)}`}&limit=200`));
+      if (!document.body.contains(grid)) return;
       const days = DAYS.filter(([n]) => n <= 6 || slots.some((x) => x.day_of_week === n));
       grid.innerHTML = `<div class="grid gap-3" style="grid-template-columns: repeat(${days.length}, minmax(140px, 1fr));">${days.map(([n, name]) => `<div><h4 class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">${name}</h4><div class="space-y-2">${
         slots.filter((x) => x.day_of_week === n).map((x) => `<div class="rounded-xl border border-blue-100 bg-blue-50/60 p-2.5 text-xs"><p class="font-bold text-blue-700">${escapeHtml(x.start_time)} – ${escapeHtml(x.end_time)}</p><p class="font-semibold text-slate-800 mt-0.5">${escapeHtml(x.subject)}</p><p class="text-slate-500">${byTeacher ? escapeHtml(x.class_name || '') : escapeHtml(x.teacher_name || 'Enseignant non précisé')}${x.room ? ` · ${escapeHtml(x.room)}` : ''}</p>${writable ? `<button type="button" data-del="${escapeHtml(x.id)}" class="mt-1 text-red-600 hover:underline">Supprimer</button>` : ''}</div>`).join('') || '<p class="text-xs text-slate-300">—</p>'}</div></div>`).join('')}</div>`;
-    } catch (e) { grid.innerHTML = ''; $('tt-error').textContent = e.message; }
+    } catch (e) { if (!document.body.contains(grid)) return; grid.innerHTML = ''; $('tt-error').textContent = e.message; }
   }
   sel.addEventListener('change', () => { ttState.classId = sel.value; draw(); });
   tsel.addEventListener('change', () => { ttState.teacherId = tsel.value; draw(); });
@@ -1103,6 +1109,418 @@ async function openTimetable(opts = {}) {
 function reportTable(title, headers, items, render, empty = 'Aucune donnée.') {
   return `<section class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-3">${title}</h3><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">${headers.map((h) => `<th class="py-3 px-3 first:pl-4">${h}</th>`).join('')}</tr></thead><tbody>${items.length ? items.map(render).join('') : `<tr><td colspan="${headers.length}" class="py-4 text-center text-slate-400">${empty}</td></tr>`}</tbody></table></section>`;
 }
+// ---------------------------------------------------------------- Aide & Support
+// Écran d'aide : coordonnées du support (renseignées par l'exploitant) et informations de diagnostic.
+// Aucune donnée métier n'est affichée ; sans contact configuré, l'écran le dit clairement.
+async function openHelp() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  let info = null;
+  try { info = (await get('/api/help')).data; } catch (e) { info = null; }
+  const s = (info && info.support) || { configured: false };
+  const version = (info && info.version) || '—';
+  const role = (session.user && (ROLE_LABELS[session.user.role] || session.user.role)) || '—';
+  const school = (session.user && session.user.tenant_name) || '—';
+  const contactRow = (icon, label, value, href) => value
+    ? `<div class="flex items-start gap-3 border-b border-slate-100 py-2.5 last:border-0"><i class="fa-solid ${icon} w-5 text-center text-blue-600 mt-0.5"></i><div><p class="text-xs text-slate-500">${escapeHtml(label)}</p><a href="${escapeHtml(href)}" class="text-sm font-semibold text-blue-700 hover:underline break-all">${escapeHtml(value)}</a></div></div>`
+    : '';
+  const contact = s.configured
+    ? `${contactRow('fa-envelope', 'E-mail du support', s.email, `mailto:${s.email || ''}`)}${contactRow('fa-phone', 'Téléphone', s.phone, `tel:${(s.phone || '').replace(/\s+/g, '')}`)}${s.hours ? `<p class="mt-3 text-xs text-slate-500"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(s.hours)}</p>` : ''}`
+    : `<div class="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3"><strong>Contact du support non configuré.</strong> L'exploitant de la plateforme doit renseigner <code class="text-xs">SUPPORT_EMAIL</code> et/ou <code class="text-xs">SUPPORT_PHONE</code> dans le fichier <code class="text-xs">.env</code> pour afficher ici ses coordonnées.</div>`;
+  moduleView.innerHTML = `<div><p class="text-sm text-slate-500">Assistance</p><h2 class="text-2xl font-bold text-slate-900">Aide &amp; Support</h2></div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <section class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-1">Contacter le support</h3>
+        <p class="text-sm text-slate-500 mb-3">Pour un problème d'accès, une question sur un module ou un signalement.</p>
+        ${contact}
+      </section>
+      <section class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-3">Informations de diagnostic</h3>
+        <p class="text-xs text-slate-500 mb-3">À communiquer au support pour accélérer le traitement.</p>
+        <dl class="text-sm space-y-2">
+          <div class="flex justify-between border-b border-slate-100 pb-2"><dt class="text-slate-500">Version de l'application</dt><dd class="font-semibold text-slate-800">${escapeHtml(version)}</dd></div>
+          <div class="flex justify-between border-b border-slate-100 pb-2"><dt class="text-slate-500">Établissement</dt><dd class="font-semibold text-slate-800">${escapeHtml(school)}</dd></div>
+          <div class="flex justify-between border-b border-slate-100 pb-2"><dt class="text-slate-500">Votre rôle</dt><dd class="font-semibold text-slate-800">${escapeHtml(role)}</dd></div>
+          <div class="flex justify-between"><dt class="text-slate-500">Compte</dt><dd class="font-semibold text-slate-800 break-all">${escapeHtml((session.user && session.user.email) || '—')}</dd></div>
+        </dl>
+        <button id="help-copy" class="mt-4 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50"><i class="fa-regular fa-copy mr-2"></i>Copier ces informations</button>
+      </section>
+    </div>
+    <section class="bg-white rounded-2xl border border-slate-200 p-5">
+      <h3 class="font-bold mb-3">Ressources</h3>
+      <ul class="text-sm text-slate-600 space-y-1.5 list-disc pl-5">
+        <li>Guide de déploiement Windows : <code class="text-xs">docs/DEPLOIEMENT_WINDOWS.md</code></li>
+        <li>Sauvegarde et restauration : <code class="text-xs">docs/SAUVEGARDE_RESTAURATION.md</code></li>
+        <li>Journal des versions : <code class="text-xs">docs/CHANGELOG.md</code></li>
+      </ul>
+    </section>`;
+  const btn = $('help-copy');
+  if (btn) btn.addEventListener('click', async () => {
+    const text = `Version : ${version}\nÉtablissement : ${school}\nRôle : ${role}\nCompte : ${(session.user && session.user.email) || '—'}`;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); toast('Informations copiées.'); }
+      else toast('Copie non disponible dans ce navigateur.', 'err');
+    } catch (e) { toast('Copie impossible.', 'err'); }
+  });
+}
+
+// ---------------------------------------------------------------- Vie scolaire : discipline, calendrier, tickets
+const DISCIPLINE_LABELS = {
+  category: { retard: 'Retard', absence_non_justifiee: 'Absence non justifiée', indiscipline: 'Indiscipline', violence: 'Violence', materiel: 'Dégât matériel', autre: 'Autre' },
+  severity: { mineur: 'Mineur', moyen: 'Moyen', grave: 'Grave' },
+  status: { ouvert: 'Ouvert', traite: 'Traité', clos: 'Clos' }
+};
+const EVENT_LABELS = { reunion: 'Réunion', examen: 'Examen', sortie: 'Sortie', vacances: 'Vacances', ceremonie: 'Cérémonie', autre: 'Autre' };
+const TICKET_LABELS = {
+  category: { technique: 'Technique', pedagogique: 'Pédagogique', financier: 'Financier', materiel: 'Matériel', autre: 'Autre' },
+  priority: { basse: 'Basse', normale: 'Normale', haute: 'Haute', urgente: 'Urgente' },
+  status: { ouvert: 'Ouvert', en_cours: 'En cours', resolu: 'Résolu', clos: 'Clos' }
+};
+const BADGE = {
+  mineur: 'bg-slate-100 text-slate-700', moyen: 'bg-amber-50 text-amber-700', grave: 'bg-red-50 text-red-700',
+  ouvert: 'bg-blue-50 text-blue-700', traite: 'bg-emerald-50 text-emerald-700', clos: 'bg-slate-100 text-slate-600',
+  en_cours: 'bg-amber-50 text-amber-700', resolu: 'bg-emerald-50 text-emerald-700',
+  basse: 'bg-slate-100 text-slate-600', normale: 'bg-blue-50 text-blue-700', haute: 'bg-amber-50 text-amber-700', urgente: 'bg-red-50 text-red-700'
+};
+const badge = (value, text) => `<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${BADGE[value] || 'bg-slate-100 text-slate-600'}">${escapeHtml(text || value)}</span>`;
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// --- Discipline (Art. 22)
+async function openDiscipline() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('discipline');
+  const [list, summary] = await Promise.all([
+    get('/api/discipline?limit=50'),
+    get('/api/discipline/summary').catch(() => ({ data: [] }))
+  ]);
+  const items = rows(list);
+  const top = rows(summary).slice(0, 5);
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Vie scolaire</p><h2 class="text-2xl font-bold text-slate-900">Discipline</h2></div>
+    <div class="flex flex-wrap gap-2"><select id="disc-status" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" aria-label="Filtrer par statut">
+      <option value="">Tous les statuts</option>${Object.entries(DISCIPLINE_LABELS.status).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      ${writable ? '<button id="disc-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Signaler un incident</button>' : ''}</div></div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <section class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-3">Incidents (${fmtNumber(list.meta ? list.meta.total : items.length)})</h3>
+        <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">
+          <th class="py-3 px-3 first:pl-4">Date</th><th class="py-3 px-3">Élève</th><th class="py-3 px-3">Motif</th><th class="py-3 px-3">Gravité</th><th class="py-3 px-3">Statut</th><th class="py-3 pr-2">Action</th></tr></thead>
+          <tbody id="disc-rows"></tbody></table></div>
+        <p id="disc-empty" class="hidden py-8 text-center text-slate-400">Aucun incident enregistré.</p>
+      </section>
+      <section class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-1">Élèves les plus concernés</h3>
+        <p class="text-xs text-slate-500 mb-3">Classement par incidents graves, puis par nombre d'incidents.</p>
+        ${top.length ? `<div class="space-y-2">${top.map((s) => `<div class="flex items-center justify-between text-sm border-b border-slate-100 pb-2 last:border-0">
+          <div><p class="font-semibold text-slate-800">${escapeHtml(s.student_name)}</p><p class="text-xs text-slate-500">${escapeHtml(s.matricule)} · dernier le ${displayDate(s.last_incident)}</p></div>
+          <div class="text-right shrink-0 ml-2">${s.serious ? badge('grave', `${s.serious} grave(s)`) : ''} <span class="text-slate-600 text-xs">${s.incidents} au total</span></div></div>`).join('')}</div>`
+          : '<p class="text-sm text-slate-400">Aucun incident : rien à signaler.</p>'}
+      </section>
+    </div>`;
+
+  const paint = (data) => {
+    const tbody = $('disc-rows');
+    if (!tbody) return;
+    $('disc-empty').classList.toggle('hidden', data.length > 0);
+    tbody.innerHTML = data.map((d) => `<tr class="border-b border-slate-100 hover:bg-slate-50/70">
+      <td class="py-3 px-3 first:pl-4 whitespace-nowrap text-slate-700">${displayDate(d.occurred_on)}</td>
+      <td class="py-3 px-3"><span class="font-medium text-slate-800">${escapeHtml(d.student_name)}</span><span class="block text-xs text-slate-400">${escapeHtml(d.class_name || 'Sans classe')}</span></td>
+      <td class="py-3 px-3 text-slate-700">${escapeHtml(DISCIPLINE_LABELS.category[d.category] || d.category)}<span class="block text-xs text-slate-400 max-w-xs truncate">${escapeHtml(d.description)}</span></td>
+      <td class="py-3 px-3">${badge(d.severity, DISCIPLINE_LABELS.severity[d.severity])}</td>
+      <td class="py-3 px-3">${badge(d.status, DISCIPLINE_LABELS.status[d.status])}</td>
+      <td class="py-3 pr-2 whitespace-nowrap">${writable ? `<button type="button" data-disc="${escapeHtml(d.id)}" class="text-blue-600 hover:underline">Ouvrir</button>` : ''}</td></tr>`).join('');
+    tbody.querySelectorAll('[data-disc]').forEach((b) => b.addEventListener('click', () => {
+      const d = data.find((x) => x.id === b.dataset.disc);
+      if (d) disciplineDetail(d);
+    }));
+  };
+  paint(items);
+
+  $('disc-status').addEventListener('change', async (ev) => {
+    const q = ev.target.value ? `?status=${ev.target.value}&limit=50` : '?limit=50';
+    try { paint(rows(await get(`/api/discipline${q}`))); } catch (e) { toast(e.message, 'err'); }
+  });
+
+  if (writable) $('disc-add').addEventListener('click', () => formModal({
+    title: 'Signaler un incident',
+    fields: [
+      { name: 'student_id', label: 'Élève', type: 'student', required: true },
+      { name: 'class_id', label: 'Classe', type: 'class', clearable: true },
+      { name: 'occurred_on', label: 'Date des faits', type: 'date', required: true },
+      { name: 'category', label: 'Motif', type: 'select', required: true, options: Object.entries(DISCIPLINE_LABELS.category) },
+      { name: 'severity', label: 'Gravité', type: 'select', required: true, options: Object.entries(DISCIPLINE_LABELS.severity) },
+      { name: 'description', label: 'Description des faits', type: 'textarea', required: true }
+    ],
+    values: { occurred_on: isoDate(new Date()), category: 'indiscipline', severity: 'mineur' },
+    onSubmit: async (data) => { await api('POST', '/api/discipline', data); toast('Incident enregistré.'); openDiscipline(); }
+  }));
+}
+
+// Fiche d'un incident : sanction, statut, historique. Les modifications sont enregistrées une par une.
+function disciplineDetail(d) {
+  const writable = canWrite('discipline');
+  const p = openModal(`<h3 id="modal-title" class="font-bold text-lg text-slate-900">${escapeHtml(d.student_name)} — ${escapeHtml(DISCIPLINE_LABELS.category[d.category] || d.category)}</h3>
+    <p class="text-xs text-slate-500 mt-1">${displayDate(d.occurred_on)} · ${escapeHtml(d.class_name || 'Sans classe')} · signalé par ${escapeHtml(d.reported_by_name || '—')}</p>
+    <p class="mt-3 text-sm text-slate-700 whitespace-pre-line">${escapeHtml(d.description)}</p>
+    <dl class="mt-4 text-sm space-y-2 border-t border-slate-100 pt-3">
+      <div class="flex justify-between"><dt class="text-slate-500">Gravité</dt><dd>${badge(d.severity, DISCIPLINE_LABELS.severity[d.severity])}</dd></div>
+      <div class="flex justify-between"><dt class="text-slate-500">Statut</dt><dd>${badge(d.status, DISCIPLINE_LABELS.status[d.status])}</dd></div>
+      <div class="flex justify-between"><dt class="text-slate-500">Sanction</dt><dd class="font-semibold text-slate-800 text-right">${escapeHtml(d.sanction || 'Aucune')}</dd></div>
+      ${d.sanction_start ? `<div class="flex justify-between"><dt class="text-slate-500">Période</dt><dd class="text-slate-700">du ${displayDate(d.sanction_start)} au ${displayDate(d.sanction_end)}</dd></div>` : ''}
+    </dl>
+    ${writable ? `<form id="disc-form" class="mt-4 space-y-3 border-t border-slate-100 pt-3">
+      <label class="block text-xs font-semibold text-slate-600">Sanction<textarea name="sanction" rows="2" class="${INPUT_CLS}">${escapeHtml(d.sanction || '')}</textarea></label>
+      <div class="grid grid-cols-2 gap-2"><label class="block text-xs font-semibold text-slate-600">Début<input name="sanction_start" type="date" value="${escapeHtml(d.sanction_start || '')}" class="${INPUT_CLS}"></label>
+      <label class="block text-xs font-semibold text-slate-600">Fin<input name="sanction_end" type="date" value="${escapeHtml(d.sanction_end || '')}" class="${INPUT_CLS}"></label></div>
+      <label class="block text-xs font-semibold text-slate-600">Statut<select name="status" class="${INPUT_CLS}">${Object.entries(DISCIPLINE_LABELS.status).map(([k, v]) => `<option value="${k}" ${k === d.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <p id="disc-form-error" class="text-sm text-red-600 min-h-5" role="alert"></p>
+      <div class="flex justify-end gap-2"><button type="button" data-modal-cancel class="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700">Fermer</button>
+      <button class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Enregistrer</button></div></form>`
+      : '<div class="mt-4 flex justify-end"><button type="button" data-modal-cancel class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Fermer</button></div>'}`);
+  $('modal-box').querySelector('[data-modal-cancel]').addEventListener('click', () => closeModal(null));
+  const form = $('disc-form');
+  if (!form) return p;
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = {};
+    for (const name of ['sanction', 'sanction_start', 'sanction_end', 'status']) {
+      const v = form.elements[name].value.trim();
+      body[name] = v === '' ? null : v;
+    }
+    if (body.status === null) delete body.status;
+    try { await api('PATCH', `/api/discipline/${encodeURIComponent(d.id)}`, body); closeModal(true); toast('Incident mis à jour.'); openDiscipline(); }
+    catch (e) { $('disc-form-error').textContent = e.message; }
+  });
+  return p;
+}
+
+// --- Calendrier et événements (Art. 31)
+async function openEvents() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('events');
+  const now = new Date();
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  let from = isoDate(first); let to = isoDate(last);
+  let data = [];
+
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Vie scolaire</p><h2 class="text-2xl font-bold text-slate-900">Calendrier et événements</h2></div>
+    <div class="flex flex-wrap gap-2 items-end"><label class="text-xs font-semibold text-slate-600">Du<input id="ev-from" type="date" value="${from}" class="${INPUT_CLS}"></label>
+    <label class="text-xs font-semibold text-slate-600">Au<input id="ev-to" type="date" value="${to}" class="${INPUT_CLS}"></label>
+    ${writable ? '<button id="ev-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Nouvel événement</button>' : ''}</div></div>
+    <section class="bg-white rounded-2xl border border-slate-200 p-5"><div class="flex justify-between items-center mb-3"><h3 class="font-bold">Événements de la période</h3><span id="ev-count" class="text-xs text-slate-500"></span></div>
+    <div id="ev-list" class="space-y-2"></div></section>`;
+
+  const paint = () => {
+    $('ev-count').textContent = `${fmtNumber(data.length)} événement(s)`;
+    $('ev-list').innerHTML = data.length ? data.map((e) => `<div class="flex items-start gap-3 border-b border-slate-100 pb-3 last:border-0">
+      <div class="w-14 shrink-0 text-center rounded-lg bg-slate-50 border border-slate-200 py-1.5"><p class="text-[10px] uppercase text-slate-500">${new Date(e.starts_at).toLocaleDateString('fr-FR', { month: 'short' })}</p><p class="text-lg font-bold text-slate-800 leading-none">${new Date(e.starts_at).getDate()}</p></div>
+      <div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><p class="font-semibold text-slate-800">${escapeHtml(e.title)}</p><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">${escapeHtml(EVENT_LABELS[e.category] || e.category)}</span></div>
+        <p class="text-xs text-slate-500">${e.all_day ? 'Toute la journée' : dateTime(e.starts_at)}${e.location ? ` · ${escapeHtml(e.location)}` : ''}${e.class_name ? ` · ${escapeHtml(e.class_name)}` : ''}</p>
+        ${e.description ? `<p class="text-sm text-slate-600 mt-1">${escapeHtml(e.description)}</p>` : ''}</div>
+      ${writable ? `<button type="button" data-ev-del="${escapeHtml(e.id)}" class="text-red-600 hover:underline text-sm shrink-0">Supprimer</button>` : ''}</div>`).join('')
+      : '<p class="py-8 text-center text-slate-400">Aucun événement sur cette période.</p>';
+    $('ev-list').querySelectorAll('[data-ev-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await confirmDialog('Supprimer cet événement ?', 'Cette action est définitive.'))) return;
+      try { await api('DELETE', `/api/events/${encodeURIComponent(b.dataset.evDel)}`); toast('Événement supprimé.'); load(); } catch (e) { toast(e.message, 'err'); }
+    }));
+  };
+  const load = async () => {
+    try { data = rows(await get(`/api/events?from=${from}&to=${to}&limit=500`)); paint(); }
+    catch (e) { $('ev-list').innerHTML = `<p class="py-6 text-red-600">${escapeHtml(e.message)}</p>`; }
+  };
+  $('ev-from').addEventListener('change', (ev) => { from = ev.target.value; load(); });
+  $('ev-to').addEventListener('change', (ev) => { to = ev.target.value; load(); });
+  if (writable) $('ev-add').addEventListener('click', () => formModal({
+    title: 'Nouvel événement',
+    fields: [
+      { name: 'title', label: 'Titre', required: true },
+      { name: 'category', label: 'Catégorie', type: 'select', required: true, options: Object.entries(EVENT_LABELS) },
+      { name: 'starts_at', label: 'Début (date et heure)', type: 'datetime-local', required: true },
+      { name: 'ends_at', label: 'Fin (facultative)', type: 'datetime-local' },
+      { name: 'location', label: 'Lieu' },
+      { name: 'class_id', label: 'Classe concernée', type: 'class', clearable: true },
+      { name: 'audience', label: 'Public', type: 'select', required: true, options: [['tous', 'Tout le monde'], ['enseignants', 'Enseignants'], ['parents', 'Parents'], ['eleves', 'Élèves']] },
+      { name: 'description', label: 'Description', type: 'textarea' }
+    ],
+    values: { category: 'reunion', audience: 'tous' },
+    onSubmit: async (data) => {
+      // datetime-local donne « 2026-12-10T09:00 » : l'API attend un horodatage ISO complet.
+      const body = { ...data };
+      for (const k of ['starts_at', 'ends_at']) if (body[k]) body[k] = new Date(body[k]).toISOString();
+      await api('POST', '/api/events', body); toast('Événement créé.'); load();
+    }
+  }));
+  load();
+}
+
+// --- Tickets de demandes et d'incidents (Art. 34)
+async function openTickets() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('tickets');
+  let filter = '';
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Assistance interne</p><h2 class="text-2xl font-bold text-slate-900">Tickets et incidents</h2></div>
+    <div class="flex flex-wrap gap-2"><select id="tk-status" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" aria-label="Filtrer par statut">
+      <option value="">Tous les statuts</option>${Object.entries(TICKET_LABELS.status).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      ${writable ? '<button id="tk-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Ouvrir un ticket</button>' : ''}</div></div>
+    <section class="bg-white rounded-2xl border border-slate-200 p-5"><div class="flex justify-between items-center mb-3"><h3 class="font-bold">Tickets</h3><span id="tk-count" class="text-xs text-slate-500"></span></div>
+    <div id="tk-list" class="space-y-2"></div></section>`;
+
+  const paint = (data) => {
+    $('tk-count').textContent = `${fmtNumber(data.length)} ticket(s)`;
+    $('tk-list').innerHTML = data.length ? data.map((t) => `<button type="button" data-tk="${escapeHtml(t.id)}" class="w-full text-left border border-slate-200 rounded-xl p-3 hover:border-blue-300 hover:bg-blue-50/30 transition-colors">
+      <div class="flex flex-wrap items-center gap-2"><span class="text-xs font-mono text-slate-500">${escapeHtml(t.reference)}</span><p class="font-semibold text-slate-800">${escapeHtml(t.subject)}</p>
+        ${badge(t.priority, TICKET_LABELS.priority[t.priority])}${badge(t.status, TICKET_LABELS.status[t.status])}</div>
+      <p class="text-xs text-slate-500 mt-1">${escapeHtml(TICKET_LABELS.category[t.category] || t.category)} · ouvert par ${escapeHtml(t.opened_by_name || '—')} le ${dateTime(t.created_at)}${t.assigned_to_name ? ` · affecté à ${escapeHtml(t.assigned_to_name)}` : ''}${t.message_count ? ` · ${t.message_count} message(s)` : ''}</p></button>`).join('')
+      : '<p class="py-8 text-center text-slate-400">Aucun ticket.</p>';
+    $('tk-list').querySelectorAll('[data-tk]').forEach((b) => b.addEventListener('click', () => ticketDetail(b.dataset.tk)));
+  };
+  const load = async () => {
+    try { paint(rows(await get(`/api/tickets?limit=50${filter}`))); }
+    catch (e) { $('tk-list').innerHTML = `<p class="py-6 text-red-600">${escapeHtml(e.message)}</p>`; }
+  };
+  $('tk-status').addEventListener('change', (ev) => { filter = ev.target.value ? `&status=${ev.target.value}` : ''; load(); });
+  if (writable) $('tk-add').addEventListener('click', () => formModal({
+    title: 'Ouvrir un ticket',
+    fields: [
+      { name: 'subject', label: 'Objet', required: true },
+      { name: 'category', label: 'Catégorie', type: 'select', required: true, options: Object.entries(TICKET_LABELS.category) },
+      { name: 'priority', label: 'Priorité', type: 'select', required: true, options: Object.entries(TICKET_LABELS.priority) },
+      { name: 'description', label: 'Description', type: 'textarea', required: true }
+    ],
+    values: { category: 'autre', priority: 'normale' },
+    onSubmit: async (data) => { await api('POST', '/api/tickets', data); toast('Ticket ouvert.'); load(); }
+  }));
+  load();
+}
+
+async function ticketDetail(id) {
+  let t;
+  try { t = (await get(`/api/tickets/${encodeURIComponent(id)}`)).data; }
+  catch (e) { toast(e.message, 'err'); return; }
+  const writable = canWrite('tickets');
+  const p = openModal(`<div class="flex flex-wrap items-center gap-2"><span class="text-xs font-mono text-slate-500">${escapeHtml(t.reference)}</span>${badge(t.priority, TICKET_LABELS.priority[t.priority])}${badge(t.status, TICKET_LABELS.status[t.status])}</div>
+    <h3 id="modal-title" class="font-bold text-lg text-slate-900 mt-1">${escapeHtml(t.subject)}</h3>
+    <p class="text-xs text-slate-500 mt-1">Ouvert par ${escapeHtml(t.opened_by_name || '—')} le ${dateTime(t.created_at)}${t.assigned_to_name ? ` · affecté à ${escapeHtml(t.assigned_to_name)}` : ''}</p>
+    <p class="mt-3 text-sm text-slate-700 whitespace-pre-line">${escapeHtml(t.description)}</p>
+    <div class="mt-4 border-t border-slate-100 pt-3"><h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Fil (${t.messages.length})</h4>
+      <div id="tk-thread" class="space-y-2 max-h-64 overflow-y-auto">${t.messages.length ? t.messages.map((m) => `<div class="rounded-lg bg-slate-50 p-2.5"><p class="text-xs text-slate-500">${escapeHtml(m.author_name || '—')} · ${dateTime(m.created_at)}</p><p class="text-sm text-slate-700 whitespace-pre-line">${escapeHtml(m.body)}</p></div>`).join('') : '<p class="text-sm text-slate-400">Aucun message.</p>'}</div></div>
+    ${writable ? `<form id="tk-msg" class="mt-3 flex gap-2"><input name="body" placeholder="Ajouter un message…" class="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm" ${t.status === 'clos' ? 'disabled' : ''}>
+      <button class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold" ${t.status === 'clos' ? 'disabled' : ''}>Envoyer</button></form>
+      <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"><label class="text-xs font-semibold text-slate-600">Statut<select id="tk-set-status" class="${INPUT_CLS}">${Object.entries(TICKET_LABELS.status).map(([k, v]) => `<option value="${k}" ${k === t.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="text-xs font-semibold text-slate-600">Priorité<select id="tk-set-priority" class="${INPUT_CLS}">${Object.entries(TICKET_LABELS.priority).map(([k, v]) => `<option value="${k}" ${k === t.priority ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <button type="button" id="tk-save" class="self-end px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-semibold">Mettre à jour</button></div>
+      <p id="tk-error" class="text-sm text-red-600 min-h-5 mt-1" role="alert"></p>`
+      : ''}
+    <div class="mt-3 flex justify-end"><button type="button" data-modal-cancel class="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700">Fermer</button></div>`);
+  $('modal-box').querySelector('[data-modal-cancel]').addEventListener('click', () => closeModal(null));
+  const msgForm = $('tk-msg');
+  if (msgForm) msgForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = msgForm.elements.body.value.trim();
+    if (!body) return;
+    try { await api('POST', `/api/tickets/${encodeURIComponent(id)}/messages`, { body }); closeModal(true); toast('Message ajouté.'); ticketDetail(id); }
+    catch (e) { $('tk-error').textContent = e.message; }
+  });
+  const save = $('tk-save');
+  if (save) save.addEventListener('click', async () => {
+    try {
+      await api('PATCH', `/api/tickets/${encodeURIComponent(id)}`, { status: $('tk-set-status').value, priority: $('tk-set-priority').value });
+      closeModal(true); toast('Ticket mis à jour.'); openTickets();
+    } catch (e) { $('tk-error').textContent = e.message; }
+  });
+  return p;
+}
+
+// --- Consentements et journal des consultations de dossiers de mineurs (Art. 60 et 71)
+const CONSENT_LABELS = { image: 'Droit à l’image', sortie: 'Sortie scolaire', soins: 'Soins d’urgence', donnees: 'Traitement des données', transport: 'Transport', autre: 'Autre' };
+
+async function openConsents() {
+  moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement…</p>';
+  const writable = canWrite('consents');
+  let tab = 'consents';
+  const [list, summary, log] = await Promise.all([
+    get('/api/consents?limit=100').catch(() => ({ data: [] })),
+    get('/api/consents/summary').catch(() => ({ data: [] })),
+    get('/api/consents/access-log?limit=100').catch(() => ({ data: [] }))
+  ]);
+  const consents = rows(list);
+  const incomplete = rows(summary).filter((s) => s.active === 0).slice(0, 8);
+  const accesses = rows(log);
+
+  moduleView.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-slate-500">Conformité</p><h2 class="text-2xl font-bold text-slate-900">Consentements et journal des mineurs</h2></div>
+    <div class="flex gap-2">${writable ? '<button id="cs-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Enregistrer un consentement</button>' : ''}</div></div>
+    <div class="flex gap-2 border-b border-slate-200">
+      <button type="button" data-tab="consents" class="px-4 py-2 text-sm font-semibold border-b-2 border-blue-600 text-blue-700">Consentements (${fmtNumber(consents.length)})</button>
+      <button type="button" data-tab="log" class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">Journal des consultations (${fmtNumber(accesses.length)})</button>
+    </div>
+    <div id="cs-panel"></div>`;
+
+  const paintConsents = () => {
+    $('cs-panel').innerHTML = `<div class="grid lg:grid-cols-3 gap-4">
+      <section class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-3">Consentements enregistrés</h3>
+        <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">
+          <th class="py-3 px-3 first:pl-4">Élève</th><th class="py-3 px-3">Type</th><th class="py-3 px-3">Accordé par</th><th class="py-3 px-3">État</th><th class="py-3 pr-2">Action</th></tr></thead>
+          <tbody>${consents.length ? consents.map((c) => `<tr class="border-b border-slate-100">
+            <td class="py-3 px-3 first:pl-4"><span class="font-medium text-slate-800">${escapeHtml(c.student_name)}</span><span class="block text-xs text-slate-400">${escapeHtml(c.matricule || '')}</span></td>
+            <td class="py-3 px-3 text-slate-700">${escapeHtml(CONSENT_LABELS[c.kind] || c.kind)}</td>
+            <td class="py-3 px-3 text-slate-600">${escapeHtml(c.granted_by || '—')}${c.relationship ? `<span class="block text-xs text-slate-400">${escapeHtml(c.relationship)}</span>` : ''}</td>
+            <td class="py-3 px-3">${c.active ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">Actif</span>' : `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">Retiré le ${displayDate(c.withdrawn_at)}</span>`}</td>
+            <td class="py-3 pr-2">${writable && c.active ? `<button type="button" data-withdraw="${escapeHtml(c.id)}" class="text-red-600 hover:underline">Retirer</button>` : ''}</td></tr>`).join('')
+            : '<tr><td colspan="5" class="py-8 text-center text-slate-400">Aucun consentement enregistré.</td></tr>'}</tbody></table></div>
+        <p class="text-xs text-slate-500 mt-3">Un consentement retiré n’est jamais supprimé : la date du retrait est conservée comme preuve.</p>
+      </section>
+      <section class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-1">Dossiers incomplets</h3>
+        <p class="text-xs text-slate-500 mb-3">Élèves sans aucun consentement actif.</p>
+        ${incomplete.length ? `<div class="space-y-2">${incomplete.map((s) => `<div class="text-sm border-b border-slate-100 pb-2 last:border-0"><p class="font-medium text-slate-800">${escapeHtml(s.student_name)}</p><p class="text-xs text-slate-500">${escapeHtml(s.matricule || '')} · ${s.withdrawn} retiré(s)</p></div>`).join('')}</div>`
+          : '<p class="text-sm text-slate-400">Tous les élèves ont au moins un consentement actif.</p>'}
+      </section></div>`;
+    $('cs-panel').querySelectorAll('[data-withdraw]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await confirmDialog('Retirer ce consentement ?', 'La ligne est conservée et datée : la preuve du retrait reste disponible.'))) return;
+      try { await api('POST', `/api/consents/${encodeURIComponent(b.dataset.withdraw)}/withdraw`, {}); toast('Consentement retiré.'); openConsents(); }
+      catch (e) { toast(e.message, 'err'); }
+    }));
+  };
+
+  const paintLog = () => {
+    $('cs-panel').innerHTML = `<section class="bg-white rounded-2xl border border-slate-200 p-5">
+      <h3 class="font-bold mb-1">Journal des consultations de dossiers de mineurs</h3>
+      <p class="text-xs text-slate-500 mb-3">Chaque consultation du dossier, du bulletin ou de la photo d’un élève mineur est tracée : qui, quand, depuis quelle adresse.</p>
+      <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 border-y border-slate-200">
+        <th class="py-3 px-3 first:pl-4">Date</th><th class="py-3 px-3">Élève</th><th class="py-3 px-3">Consulté par</th><th class="py-3 px-3">Objet</th><th class="py-3 pr-2">Adresse</th></tr></thead>
+        <tbody>${accesses.length ? accesses.map((a) => `<tr class="border-b border-slate-100">
+          <td class="py-3 px-3 first:pl-4 whitespace-nowrap text-slate-700">${dateTime(a.created_at)}</td>
+          <td class="py-3 px-3"><span class="font-medium text-slate-800">${escapeHtml(a.student_name)}</span><span class="block text-xs text-slate-400">${escapeHtml(a.matricule || '')}</span></td>
+          <td class="py-3 px-3 text-slate-700">${escapeHtml(a.user_name || '—')}</td>
+          <td class="py-3 px-3 text-slate-600">${escapeHtml(a.action)}</td>
+          <td class="py-3 pr-2 text-xs text-slate-500">${escapeHtml(a.ip || '—')}</td></tr>`).join('')
+          : '<tr><td colspan="5" class="py-8 text-center text-slate-400">Aucune consultation enregistrée.</td></tr>'}</tbody></table></div></section>`;
+  };
+
+  const show = (which) => {
+    tab = which;
+    moduleView.querySelectorAll('[data-tab]').forEach((b) => {
+      const on = b.dataset.tab === which;
+      b.className = `px-4 py-2 text-sm font-semibold border-b-2 ${on ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500'}`;
+    });
+    if (which === 'consents') paintConsents(); else paintLog();
+  };
+  moduleView.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
+  show(tab);
+
+  if (writable) $('cs-add').addEventListener('click', () => formModal({
+    title: 'Enregistrer un consentement',
+    fields: [
+      { name: 'student_id', label: 'Élève', type: 'student', required: true },
+      { name: 'kind', label: 'Type de consentement', type: 'select', required: true, options: Object.entries(CONSENT_LABELS) },
+      { name: 'granted_by', label: 'Accordé par (nom du responsable)' },
+      { name: 'relationship', label: 'Lien avec l’élève (père, mère, tuteur…)' },
+      { name: 'evidence', label: 'Preuve (référence du formulaire signé)' },
+      { name: 'notes', label: 'Observations', type: 'textarea' }
+    ],
+    values: { kind: 'image' },
+    onSubmit: async (data) => { await api('POST', '/api/consents', data); toast('Consentement enregistré.'); openConsents(); }
+  }));
+}
+
 async function openReports() {
   moduleView.innerHTML = '<p class="p-6 text-slate-500">Chargement des rapports…</p>';
   try {
@@ -1180,7 +1598,7 @@ async function openSettings() {
       <p class="mt-2 text-sm">Nom : <strong id="tenant-name">${escapeHtml(tenant.name)}</strong> ${isAdmin ? '<button id="tenant-edit" class="ml-2 text-blue-600 hover:underline text-sm">Modifier</button>' : ''}</p></section>
     <section class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-3">Mon compte</h3><p class="text-sm text-slate-500">${escapeHtml(session.user.email)} · ${escapeHtml(ROLE_LABELS[session.user.role] || session.user.role)}</p><button id="pwd-btn" class="mt-3 px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700">Changer mon mot de passe</button></section>
     ${isAdmin ? gradingSectionHtml() : ''}
-    ${isAdmin ? bannerManagerHtml() + identitySectionHtml(false) + subscriptionSectionHtml() + permissionsSectionHtml() : ''}
+    ${isAdmin ? bannerManagerHtml() + identitySectionHtml(false, session.user.role !== 'superadmin') + subscriptionSectionHtml() + permissionsSectionHtml() : ''}
     ${canReopen ? `<section class="bg-white rounded-2xl border border-slate-200 p-5"><div class="flex items-center justify-between mb-3"><h3 class="font-bold">Périodes scolaires (trimestres)</h3>${isAdmin ? `<button id="period-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Ajouter</button>` : ''}</div><div id="periods-list" class="text-sm space-y-2"></div><p class="mt-3 text-xs text-slate-400">Les périodes servent à filtrer les bulletins.</p></section>
     ${isAdmin ? `<section id="corrections-card" class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold mb-3">Corrections de notes en attente</h3><div id="corrections-list" class="text-sm"></div></section>` : ''}
     <section class="bg-white rounded-2xl border border-slate-200 p-5"><div class="flex items-center justify-between mb-3"><h3 class="font-bold">Utilisateurs</h3><button id="user-add" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"><i class="fa-solid fa-plus mr-2"></i>Ajouter</button></div>
@@ -1193,7 +1611,7 @@ async function openSettings() {
   if (!canReopen) return;
   if (isAdmin) {
   setupBannerManager().catch((e) => toast(e.message, 'err'));
-  setupIdentitySection('/api/settings/identity').catch((e) => toast(e.message, 'err'));
+  setupIdentitySection('/api/settings/identity', session.user.role !== 'superadmin').catch((e) => toast(e.message, 'err'));
   setupSubscription().catch((e) => toast(e.message, 'err'));
   setupPermissions().catch((e) => toast(e.message, 'err'));
   $('tenant-edit').addEventListener('click', async () => {
@@ -1206,8 +1624,9 @@ async function openSettings() {
     if (!box) return;
     try {
       const list = rows(await get('/api/grades/corrections'));
+      if (!document.body.contains(box)) return;
       box.innerHTML = list.length ? list.map((c) => `<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2"><span><strong>${escapeHtml(c.student_name)}</strong> · ${escapeHtml(c.subject)} : ${escapeHtml(String(c.old_score))} → <strong>${escapeHtml(String(c.new_score))}</strong> <span class="text-slate-500">par ${escapeHtml(c.requested_by_name)} — « ${escapeHtml(c.reason)} »</span></span><span class="flex gap-3">${c.requested_by === session.user.id ? `<button type="button" data-correction-withdraw="${escapeHtml(c.id)}" class="text-slate-600 hover:underline">Retirer ma demande</button>` : `<button type="button" data-correction-approve="${escapeHtml(c.id)}" class="text-emerald-700 hover:underline">Approuver</button><button type="button" data-correction-reject="${escapeHtml(c.id)}" class="text-red-600 hover:underline">Refuser</button>`}</span></div>`).join('') : '<p class="text-slate-400">Aucune demande en attente.</p>';
-    } catch (e) { box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
+    } catch (e) { if (document.body.contains(box)) box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
   }
   if ($('corrections-list')) $('corrections-list').addEventListener('click', async (ev) => {
     const ap = ev.target.closest('[data-correction-approve]');
@@ -1227,10 +1646,12 @@ async function openSettings() {
   loadCorrections();
   async function loadPeriods() {
     const box = $('periods-list');
+    if (!box) return;
     try {
       const list = rows(await get('/api/periods?limit=50'));
+      if (!document.body.contains(box)) return;
       box.innerHTML = list.length ? list.map((p) => `<div class="flex items-center justify-between border-b border-slate-100 pb-2"><span><strong>${escapeHtml(p.name)}</strong> <span class="text-slate-500">du ${displayDate(p.start_date)} au ${displayDate(p.end_date)}</span></span><span class="flex items-center gap-3">${p.closed_at ? `<span class="text-xs font-semibold text-amber-700">Clôturée</span>${canReopen ? `<button type="button" data-period-reopen="${escapeHtml(p.id)}" class="text-blue-600 hover:underline">Rouvrir</button>` : ''}` : `${isAdmin ? `<button type="button" data-period-close="${escapeHtml(p.id)}" class="text-blue-600 hover:underline">Clôturer</button><button type="button" data-period-del="${escapeHtml(p.id)}" class="text-red-600 hover:underline">Supprimer</button>` : ''}`}</span></div>`).join('') : '<p class="text-slate-400">Aucune période définie.</p>';
-    } catch (e) { box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
+    } catch (e) { if (document.body.contains(box)) box.innerHTML = `<p class="text-red-500">${escapeHtml(e.message)}</p>`; }
   }
   if ($('period-add')) $('period-add').addEventListener('click', async () => {
     if (await formModal({ title: 'Ajouter une période', fields: [{ name: 'name', label: 'Nom (ex. Trimestre 1)', required: true }, { name: 'start_date', label: 'Début', type: 'date', required: true }, { name: 'end_date', label: 'Fin', type: 'date', required: true }], onSubmit: (v) => api('POST', '/api/periods', v) })) { toast('Période ajoutée.'); loadPeriods(); }
@@ -1261,10 +1682,12 @@ async function openSettings() {
   let users = [];
   async function loadUsers() {
     const tbody = $('users-rows');
+    if (!tbody) return;
     try {
       users = rows(await get('/api/users?limit=200'));
+      if (!document.body.contains(tbody)) return;
       tbody.innerHTML = users.map((u) => `<tr class="border-b border-slate-100"><td class="py-2.5 pr-3">${escapeHtml(u.full_name)}</td><td class="py-2.5 pr-3">${escapeHtml(u.email)}</td><td class="py-2.5 pr-3">${escapeHtml(ROLE_LABELS[u.role] || u.role)}</td><td class="py-2.5 pr-3 text-slate-500">${u.last_login_at ? new Date(u.last_login_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'Jamais'}</td><td class="py-2.5 pr-3">${u.is_active ? '<span class="text-emerald-700">Actif</span>' : '<span class="text-slate-400">Désactivé</span>'}</td><td class="py-2.5 text-right whitespace-nowrap">${u.id === session.user.id ? '<span class="text-xs text-slate-400">Vous</span>' : `${u.role === 'parent' ? '' : `<button type="button" data-user-role="${escapeHtml(u.id)}" class="text-blue-600 hover:underline mr-3">Rôle</button>`}<button type="button" data-user-pwd="${escapeHtml(u.id)}" class="text-blue-600 hover:underline mr-3">Mot de passe</button><button type="button" data-user-toggle="${escapeHtml(u.id)}" class="${u.is_active ? 'text-red-600' : 'text-emerald-700'} hover:underline">${u.is_active ? 'Désactiver' : 'Réactiver'}</button>`}</td></tr>`).join('');
-    } catch (e) { tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-red-500">${escapeHtml(e.message)}</td></tr>`; }
+    } catch (e) { if (document.body.contains(tbody)) tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-red-500">${escapeHtml(e.message)}</td></tr>`; }
   }
   if (isAdmin) {
     get('/api/settings/grading').then((d) => { $('grading-scale').value = String(d.data.grade_scale_max); }).catch(() => {});
@@ -1776,14 +2199,14 @@ async function platformTenantDetail(id) {
       ${t.admins.length ? t.admins.map((a) => `<tr class="border-b border-slate-100"><td class="py-2 pr-3">${escapeHtml(a.full_name || '—')}</td><td class="py-2 pr-3">${escapeHtml(a.email)}</td><td class="py-2 pr-3 text-slate-500">${a.last_login_at ? new Date(a.last_login_at).toLocaleString('fr-FR') : 'jamais'}</td><td class="py-2 pr-3">${a.is_active ? 'Actif' : '<span class="text-red-600">Désactivé</span>'}</td>
         <td class="py-2 text-right whitespace-nowrap"><button data-pwd="${escapeHtml(a.id)}" data-who="${escapeHtml(a.email)}" class="${BTN_LIGHT}">Mot de passe</button> <button data-toggle="${escapeHtml(a.id)}" data-active="${a.is_active ? '1' : '0'}" class="${BTN_LIGHT}">${a.is_active ? 'Désactiver' : 'Réactiver'}</button></td></tr>`).join('') : '<tr><td colspan="5" class="py-3 text-slate-400">Aucun administrateur.</td></tr>'}</tbody></table></div>
       <p class="mt-3 text-xs text-slate-400">Le superadmin ne crée pas les employés : l’administrateur de l’établissement gère ses propres utilisateurs.</p></section>
-    <section class="${CARD}"><h3 class="font-bold mb-1">Apparence de l’établissement</h3><p class="text-xs text-slate-400 mb-3">Nom, slogan, logo et affiche de l’établissement. Le logo et le nom du site ne se modifient pas ici.</p>${identitySectionHtml(false)}${bannerSectionHtml()}</section>
+    <section class="${CARD}"><h3 class="font-bold mb-1">Apparence de l’établissement</h3><p class="text-xs text-slate-400 mb-3">Nom, slogan, logo et affiche de l’établissement. Le logo et le nom du site ne se modifient pas ici.</p>${identitySectionHtml(false, true)}${bannerSectionHtml()}</section>
     <section class="${CARD}"><div class="flex justify-between items-center mb-3"><h3 class="font-bold">Factures d’abonnement</h3><button id="pl-invoice" class="${BTN_LIGHT}">Nouvelle facture</button></div>
       ${invs.length ? `<div class="overflow-x-auto"><table class="w-full text-sm text-left"><tbody>${invs.map((i) => `<tr class="border-b border-slate-100"><td class="py-2 pr-3 font-semibold">${escapeHtml(i.number)}</td><td class="py-2 pr-3 whitespace-nowrap">${displayDate(i.period_start)} → ${displayDate(i.period_end)}</td><td class="py-2 pr-3 whitespace-nowrap">${money(i.amount)}</td><td class="py-2 pr-3">${invoiceBadge(i)}</td><td class="py-2 text-right"><button data-inv="${escapeHtml(i.id)}" class="${BTN_LIGHT}">Voir</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="text-sm text-slate-400">Aucune facture.</p>'}</section>
     <section class="${CARD}"><h3 class="font-bold mb-1">${suspended ? 'Réactiver l’établissement' : 'Suspendre l’établissement'}</h3>
       <p class="text-sm text-slate-500 mb-3">${suspended ? 'Les utilisateurs pourront de nouveau se connecter.' : 'Révocation sans suppression : l’accès est coupé immédiatement, toutes les données sont conservées.'}</p>
       <button id="pl-suspend" class="${BTN} ${suspended ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'} text-white">${suspended ? 'Réactiver' : 'Suspendre'}</button></section>`;
   const tid = encodeURIComponent(id);
-  setupIdentitySection(`/api/platform/tenants/${tid}/identity`).catch((e) => toast(e.message, 'err'));
+  setupIdentitySection(`/api/platform/tenants/${tid}/identity`, false).catch((e) => toast(e.message, 'err'));
   setupBannerSection(`/api/platform/tenants/${tid}/banner`).catch((e) => toast(e.message, 'err'));
   const reload = () => openPlatform('platform-tenants', { tenantId: id });
   $('pl-back').addEventListener('click', () => openPlatform('platform-tenants'));
@@ -1861,9 +2284,9 @@ function applyRoleNav() {
   const isParent = session.user && session.user.role === 'parent';
   document.querySelectorAll('nav [data-module]').forEach((a) => {
     const k = a.dataset.module, platform = k.startsWith('platform-');
-    a.classList.toggle('hidden', isSuper ? !platform : isParent ? k !== 'portal' : (platform || k === 'portal'));
+    a.classList.toggle('hidden', isSuper ? !platform : isParent ? !['portal', 'help'].includes(k) : (platform || k === 'portal'));
   });
-  if (!isSuper && !isParent) document.querySelectorAll('nav [data-module]').forEach((a) => { const k = a.dataset.module; if (['dashboard', 'settings'].includes(k) || k.startsWith('platform-')) return; if (permOf(k === 'broadcasts' ? 'notifications' : k) === 'none') a.classList.add('hidden'); });
+  if (!isSuper && !isParent) document.querySelectorAll('nav [data-module]').forEach((a) => { const k = a.dataset.module; if (['dashboard', 'settings', 'help'].includes(k) || k.startsWith('platform-')) return; if (permOf(k === 'broadcasts' ? 'notifications' : k) === 'none') a.classList.add('hidden'); });
   syncNavGroups();
   $('nav-platform-title').classList.toggle('hidden', !isSuper);
   $('search-box').classList.toggle('hidden', !!isSuper || !!isParent);
@@ -1924,7 +2347,19 @@ async function loadIdentity() {
   } catch (e) { return null; }
 }
 
-function identitySectionHtml(platform) {
+function identitySectionHtml(platform, readOnly) {
+  // readOnly : l'admin local ne peut pas changer le nom ni la photo du site (réservés au superadmin).
+  if (readOnly) {
+    return `<section id="idn-section" class="${CARD}">
+    <h3 class="font-bold mb-1">Identité du site</h3>
+    <p class="text-sm text-slate-500 mb-3">Le nom et la photo du site sont gérés par le super administrateur. Vous pouvez les consulter ici, mais pas les modifier.</p>
+    <div class="rounded-xl bg-[#0b172a] p-4 flex items-center gap-3 min-h-[88px]" aria-label="Aperçu">
+      <div class="w-14 h-14 shrink-0 rounded-xl bg-gradient-to-tr from-amber-400 to-amber-300 flex items-center justify-center text-[#0b172a] text-2xl overflow-hidden"><i id="idn-prev-icon" class="fa-solid fa-graduation-cap"></i><img id="idn-prev-logo" alt="" class="hidden w-full h-full object-contain bg-white"></div>
+      <div class="min-w-0"><div id="idn-prev-name" class="text-white font-extrabold truncate"></div><div id="idn-prev-slogan" class="text-amber-400 text-xs truncate"></div></div>
+    </div>
+    <p class="mt-3 text-xs text-slate-400"><i class="fa-solid fa-lock mr-1"></i>Modification réservée au super administrateur.</p>
+  </section>`;
+  }
   return `<section id="idn-section" class="${CARD}">
     <h3 class="font-bold mb-1">Identité de l’application</h3>
     <p class="text-sm text-slate-500 mb-3">${platform ? 'Nom, slogan et logo par défaut : affichés sur la page de connexion et dans les établissements qui n’ont pas leur propre identité.' : 'Nom, slogan et logo affichés dans le menu, sur la page de connexion et sur le tableau de bord de cet établissement.'}</p>
@@ -1953,11 +2388,21 @@ function identitySectionHtml(platform) {
   </section>`;
 }
 
-async function setupIdentitySection(base) {
+async function setupIdentitySection(base, readOnly) {
   let d = (await get(base)).data;
   const req = d.requirements;
   let pending = null; let pendingUrl = null;
-  const showErrors = (list) => { const box = $('idn-errors'); box.classList.toggle('hidden', !list.length); box.innerHTML = list.length ? `<strong>Logo refusé :</strong><ul class="list-disc pl-5 mt-1">${list.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>` : ''; };
+  const showErrors = (list) => { const box = $('idn-errors'); if (!box) return; box.classList.toggle('hidden', !list.length); box.innerHTML = list.length ? `<strong>Logo refusé :</strong><ul class="list-disc pl-5 mt-1">${list.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>` : ''; };
+  // Mode lecture seule (admin local) : on n'affiche que l'aperçu, aucun contrôle d'édition n'est branché.
+  if (readOnly) {
+    let url = null;
+    if (d.effective.has_logo) { const res = await fetch(`${base}/logo`, { headers: authHeaders() }); if (res.ok) url = URL.createObjectURL(await res.blob()); }
+    $('idn-prev-name').textContent = (d.effective && d.effective.app_name) || DEFAULT_APP_NAME;
+    $('idn-prev-slogan').textContent = (d.effective && d.effective.slogan) || '';
+    $('idn-prev-logo').classList.toggle('hidden', !url); $('idn-prev-icon').style.display = url ? 'none' : '';
+    if (url) $('idn-prev-logo').src = url; else $('idn-prev-logo').removeAttribute('src');
+    return;
+  }
   $('idn-reqs').innerHTML = [`Image carrée (1:1), ex. 512×512 px`, `Taille : de ${req.minWidth}×${req.minHeight} à ${req.maxWidth}×${req.maxHeight} px`, 'Types : PNG, JPEG ou WebP', `Poids maximal : ${Math.round(req.maxBytes / 1024)} Ko`].map((t) => `<li>${t}</li>`).join('');
   const render = (eff, logo) => {
     $('idn-prev-name').textContent = (eff && eff.app_name) || DEFAULT_APP_NAME;
@@ -2213,7 +2658,7 @@ async function platformMail() {
 
 async function platformIdentity() {
   moduleView.innerHTML = `${platformTitle('Plateforme', 'Identité de la plateforme')}${identitySectionHtml(true)}`;
-  await setupIdentitySection('/api/platform/identity');
+  await setupIdentitySection('/api/platform/identity', false);
 }
 
 // ---------------------------------------------------------------- Démarrage
@@ -2231,13 +2676,16 @@ async function startApp() {
   applyRoleNav();
   await loadIdentity();
   if (session.user.role === 'superadmin') { setActiveNav('platform-overview'); showView(); await openPlatform('platform-overview'); return; }
-  if (session.user.role === 'parent') { setActiveNav('portal'); showView(); await openPortal(); return; }
+  // Parent : le tableau de bord par profil sert d'accueil (bascule entre enfants) ;
+  // l'écran « Mes enfants » reste accessible depuis l'onglet dédié.
+  if (session.user.role === 'parent') { showDashboard(); await loadDashboard(); return; }
   showDashboard();
   await loadDashboard();
 }
 
 async function boot() {
-  $('today-date').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const todayEl = $('today-date');
+  if (todayEl) todayEl.textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   $('footer-year').textContent = new Date().getFullYear();
   loadHealth();
   loadPublicIdentity();
@@ -2247,6 +2695,12 @@ async function boot() {
   try {
     session.user = (await get('/api/auth/me')).data;
     $('login-overlay').classList.add('hidden');
+    // Préférence d'affichage (thème) appliquée dès l'ouverture de session.
+    get('/api/preferences').then((r) => {
+      const theme = (r.data && r.data.theme) || 'clair';
+      const dark = theme === 'sombre' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', dark);
+    }).catch(() => { /* préférences indisponibles */ });
     await startApp();
   } catch (e) { if (e.status !== 401) showLogin(e.message); }
 }
