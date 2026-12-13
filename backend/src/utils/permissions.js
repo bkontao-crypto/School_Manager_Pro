@@ -9,6 +9,7 @@
 //  - les comptes, paramètres, identité et facturation de l'abonnement restent réservés à l'administrateur.
 
 const db = require('./db');
+// Le catalogue des modules (y compris discipline, événements, tickets et consentements) est défini une seule fois dans ./contract.
 const { MODULES, isModuleAllowed } = require('./contract');
 
 const LEVELS = ['none', 'read', 'write'];
@@ -16,17 +17,6 @@ const RANK = { none: 0, read: 1, write: 2 };
 const ROLES = ['gerant', 'teacher', 'accountant', 'staff', 'user']; // « gerant » : peut rouvrir une période ; « parent » : accès fixe au portail, hors matrice
 const MESSAGE_ROLES = ROLES;
 
-lot-a-contrat-licence
-const MODULES = {
-  students: 'Élèves', classes: 'Classes', teachers: 'Enseignants', timetable: 'Emploi du temps', grades: 'Notes',
-  attendances: 'Présences', payments: 'Paiements', messages: 'Messages', library: 'Bibliothèque', canteen: 'Cantine',
-  transport: 'Transport', hr: 'Personnel (RH)', documents: 'Documents', stocks: 'Stocks', reports: 'Rapports',
-  periods: 'Périodes scolaires', notifications: 'Notifications',
-  discipline: 'Discipline', events: 'Calendrier et événements', tickets: 'Tickets et incidents',
-  consents: 'Consentements et journal des mineurs'
-};
-
-main
 // Écriture par défaut, par module (le reste du monde : lecture, sauf « rapports »).
 const DEFAULT_WRITE = {
   attendances: ['teacher'], documents: ['teacher'], grades: ['teacher'], payments: ['accountant'],
