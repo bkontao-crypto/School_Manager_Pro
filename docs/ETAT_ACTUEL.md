@@ -1,10 +1,10 @@
 # État actuel — SCHOOL MANAGER PRO
 
-**Mis à jour :** 2026-12-13 — **Branche de travail :** `docs-continuite` (issue de `main`, commit `655c124`, PR #5 fusionnée le 2026-12-12)
+**Mis à jour :** 2026-12-13 — **Branche de travail :** `docs-continuite` (issue de `main`, commit `655c124`, PR #5 fusionnée le 2026-12-12) — non fusionnée, en attente de validation
 **Règle :** le code du dépôt fait foi ; ce fichier peut être en retard. Les points marqués « non vérifié » n'ont pas été contrôlés à cette date.
 
 ## Dernière intervention
-Unification de ce fichier (deux blocs contradictoires du 2026-12-06 fusionnés), nettoyage de `ROADMAP_SUIVI.md` (résidus de fusion), création de `docs/INDEX.md`. Aucune modification de code, de migration ni de donnée.
+Étape 1 de la directive de continuité terminée : `ETAT_ACTUEL.md` unifié, `ROADMAP_SUIVI.md` nettoyé (suivi unique), `docs/INDEX.md` créé, ordonnance v1.1 déposée dans `CAHIER_DES_CHARGES.md` (commit `261ac32`, relu à l'écriture : 65 890 octets). Aucune modification de code, de migration ni de donnée.
 
 ## Situation du dépôt (constatée dans GitHub le 2026-12-13)
 - `main` contient les lots 2 et 3 (PR #10, 2026-12-06) et le lot A (PR #5, 2026-12-12, contrat et licence ; les lots B et C figuraient dans cette branche selon l'état précédent).
@@ -13,7 +13,7 @@ Unification de ce fichier (deux blocs contradictoires du 2026-12-06 fusionnés),
 - v2.27.0 (migration 040, 19 modules) : commits `5b20d05` et correctif `5a5aebc` (`fix/v2.27.0-erreurs-affichage`). La migration 040 est dans `main` ; la fusion du correctif et de l'ensemble du frontend v2.27.0 est non vérifiée.
 
 ## Tests (déclarés par les commits, non rejoués)
-- Branche `fix/v2.27.0-erreurs-affichage` (2026-12-06) : unitaires 32/32 ; intégration 159/159 (PostgreSQL 15). Aucun test exécuté lors de l'intervention du 2026-12-13.
+- Branche `fix/v2.27.0-erreurs-affichage` (2026-12-06) : unitaires 32/32 ; intégration 159/159 (PostgreSQL 15). Aucun test exécuté lors des interventions du 2026-12-13.
 - Recettes navigateur : non rejouées depuis le 2026-12-06.
 
 ## Problèmes ouverts
@@ -27,8 +27,8 @@ Unification de ce fichier (deux blocs contradictoires du 2026-12-06 fusionnés),
 - Quota « contacts / responsables » non défini ; police Poppins à confirmer ; tablettes et téléphones réels non vérifiés.
 - Factures : SMTP d'établissement réel non testé. Paiement en ligne Orange Money / Moov Money non configuré. Notifications : fournisseur réel (Twilio, modèles WhatsApp) à configurer.
 - `docs/SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` : obsolète ; suppression à confirmer par le commanditaire (non supprimé).
+- Archivage des documents historiques dans `docs/archive/` : non fait, décision en attente.
 - Audit complet demandé (`Audit_complet.md`) : non exécuté.
 
 ## Prochaine tâche
-1. Déposer l'ordonnance v1.1 dans `docs/CAHIER_DES_CHARGES.md` (reste de l'étape 1).
-2. Puis, au choix du commanditaire : audit (`AUDITER`), vérification des lots A, B, C, ou Lot D (messagerie temps réel).
+Validation de la branche `docs-continuite` par le commanditaire (fusion dans `main` sur autorisation), puis au choix : `AUDITER` (audit complet), vérification des lots A, B, C, ou Lot D (messagerie temps réel).
