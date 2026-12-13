@@ -5,7 +5,10 @@ const MODULES = {
   students: 'Élèves', classes: 'Classes', teachers: 'Enseignants', timetable: 'Emploi du temps', grades: 'Notes',
   attendances: 'Présences', payments: 'Paiements', messages: 'Messages', library: 'Bibliothèque', canteen: 'Cantine',
   transport: 'Transport', hr: 'Personnel (RH)', documents: 'Documents', stocks: 'Stocks', reports: 'Rapports',
-  periods: 'Périodes scolaires', notifications: 'Notifications'
+  periods: 'Périodes scolaires', notifications: 'Notifications',
+  // Vie scolaire (Art. 22, 31, 34) et conformité (Art. 60, 71) : modules ajoutés par les lots v2.24.0 et v2.26.0.
+  discipline: 'Discipline', events: 'Calendrier et événements', tickets: 'Tickets et incidents',
+  consents: 'Consentements et journal des mineurs'
 };
 const MODULE_KEYS = Object.keys(MODULES);
 
