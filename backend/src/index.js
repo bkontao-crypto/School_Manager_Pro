@@ -62,10 +62,9 @@ function buildApi() {
   // Routes métier : l'établissement vient uniquement du jeton ; le superadmin n'y a pas accès.
   const scoped = express.Router();
   scoped.use(requireTenant);
-<lot-a-contrat-licence
   // Licence expirée : consultation seule (les écritures sont refusées, code license_read_only).
   scoped.use(enforceReadOnlyLicense);
-  
+
   // Cloisonnement strict : une requête ne peut jamais désigner un autre établissement que celui du jeton.
   // Toute tentative (en-tête x-tenant-id, ?tenant_id=, corps tenant_id) est refusée explicitement.
   scoped.use((req, res, next) => {
@@ -78,7 +77,6 @@ function buildApi() {
     }
     return next();
   });
-main
   // Cloisonnement du portail parent : un compte « parent » n'atteint que /portal et la lecture des paramètres d'affichage.
   scoped.use((req, res, next) => {
     if (req.user && req.user.role === 'parent') {
@@ -91,11 +89,9 @@ main
   });
   scoped.post('/students', enforceQuota('students'));
   scoped.post('/users', enforceQuota('users'));
-lot-a-contrat-licence
   scoped.use('/license', require('./modules/license')); // état de la licence et modules du contrat (consultation)
 
   scoped.post('/parents', enforceQuota('contacts'));
-main
   scoped.use('/broadcasts', gateRead('notifications'), require('./modules/broadcasts'));
   scoped.use('/portal', require('./modules/portal'));
   scoped.use('/parents', require('./modules/parents'));
