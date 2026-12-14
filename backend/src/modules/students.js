@@ -112,6 +112,7 @@ router.get('/:id/profile', wrap(async (req, res) => {
 
 // Responsables : ajout (un responsable déjà connu — même e-mail, ou même téléphone et même nom — est réutilisé, ce qui
 // permet à un parent de suivre plusieurs enfants avec un seul compte) et retrait du lien.
+// La création d'un NOUVEAU responsable est soumise au quota « contacts » du pack (un responsable réutilisé n'en consomme pas).
 router.post('/:id/parents', requireWrite('students'), wrap(async (req, res) => {
   checkId(req);
   const { values, errors } = validate(req.body, {
@@ -129,7 +130,13 @@ router.post('/:id/parents', requireWrite('students'), wrap(async (req, res) => {
   if (values.email) parent = (await db.query('SELECT id FROM parents WHERE tenant_id = $1 AND lower(email) = lower($2) LIMIT 1', [req.tenantId, values.email])).rows[0];
   if (!parent && values.phone) parent = (await db.query('SELECT id FROM parents WHERE tenant_id = $1 AND phone = $2 AND lower(last_name) = lower($3) LIMIT 1', [req.tenantId, values.phone, values.last_name])).rows[0];
   if (parent) reused = true;
-  else parent = (await db.query('INSERT INTO parents (tenant_id, first_name, last_name, phone, email) VALUES ($1, $2, $3, $4, $5) RETURNING id', [req.tenantId, values.first_name, values.last_name, values.phone || null, values.email || null])).rows[0];
+  else {
+    const created = await db.withTransaction(async (client) => {
+      await lockQuota(client, req.tenantId, 'contacts');
+      return client.query('INSERT INTO parents (tenant_id, first_name, last_name, phone, email) VALUES ($1, $2, $3, $4, $5) RETURNING id', [req.tenantId, values.first_name, values.last_name, values.phone || null, values.email || null]);
+    });
+    parent = created.rows[0];
+  }
   const link = await db.query(
     `INSERT INTO student_parents (tenant_id, student_id, parent_id, relationship, is_primary) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (student_id, parent_id) DO NOTHING RETURNING id`,
