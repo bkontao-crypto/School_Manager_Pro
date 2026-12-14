@@ -3,41 +3,41 @@
 **Mis à jour :** 2026-12-14 — **Branche de travail :** `fix/audit-corrections` (issue de `fix/resolution-fusion-lot-a`, elle-même issue de `main` `5abd0a9`) — non fusionnée, **aucun test exécuté**
 **Règle :** le code du dépôt fait foi. Les points « non vérifié » n'ont pas été contrôlés.
 
-## Dernière intervention (correction des anomalies de l'audit, demandée par le commanditaire)
-Rien n'a pu être exécuté dans l'environnement de l'agent (ni `node --check`, ni tests, ni migration) : toutes les corrections ci-dessous sont **développées, non testées**.
+## Dernière intervention : correction de toutes les anomalies de l'audit (décisions du commanditaire du 2026-12-14)
+Rien n'a pu être exécuté dans l'environnement de l'agent (ni `node --check`, ni tests, ni migration) : tout ce qui suit est **développé, non testé**.
 
 | Anomalie | Correction | Fichiers |
 |---|---|---|
 | A-001, A-005, A-006 | Conflits de fusion résolus ; catalogue de modules du contrat complété | `index.js`, `permissions.js`, `contract.js` (branche `fix/resolution-fusion-lot-a`) |
-| A-008 | Secrets chiffrés AES-256-GCM (clés d'opérateurs de paiement, secret MFA) ; codes de secours MFA hachés. Anciennes valeurs en clair toujours lisibles, rechiffrées à la prochaine écriture | `utils/secretBox.js` (nouveau), `onlinePayments.js`, `securityCenter.js`, `utils/mfa.js` (nouveau), migration `041_widen_secret_columns.sql` (colonnes en TEXT, additive) |
-| A-014 | Webhook de paiement public, monté avant l'analyseur JSON, signature HMAC calculée sur les octets reçus, limitation de débit | `index.js`, `onlinePayments.js` |
-| A-015 | Liste et vérification des sauvegardes limitées à l'établissement ; fichiers en mode 0600 | `securityCenter.js` |
-| A-017 | Sessions créées à la connexion (`user_sessions`, `sid` dans le jeton) ; session révoquée = jeton refusé ; déconnexion et changement de mot de passe terminent les sessions | `middleware/auth.js`, `modules/auth.js`, `middleware/session.js` |
-| A-018 | `POST /online-payments/intents` exige l'écriture sur « payments » | `onlinePayments.js` |
-| A-019 | URL d'opérateur : https obligatoire, adresses locales et privées refusées, pas de redirection | `onlinePayments.js` |
-| A-020 | `PUT /config` conserve les valeurs omises du même opérateur ; changer d'opérateur n'hérite pas des clés de l'ancien | `onlinePayments.js` |
-| A-021 | Simulation de paiement ignorée en production | `onlinePayments.js` |
-| A-024 | MFA vérifiée à la connexion, **désactivée par défaut** (`MFA_ENFORCE_LOGIN=true` pour l'activer) car l'écran de connexion ne demande pas encore le code | `modules/auth.js`, `utils/mfa.js` |
-| Autre | `POST /security/mfa/setup` refusé si la MFA est déjà active | `securityCenter.js` |
+| A-008 | Secrets chiffrés AES-256-GCM (clés d'opérateurs, secret MFA) ; codes de secours MFA hachés ; anciennes valeurs en clair lisibles | `utils/secretBox.js`, `utils/mfa.js`, `onlinePayments.js`, `securityCenter.js`, migration 041 |
+| A-009 | Clés composites `(colonne, tenant_id)` additives, en `NOT VALID` (données existantes non bloquées) sur 14 liens parent-enfant de la migration 040 | migration 042 |
+| A-010 | Politiques RLS `smp_tenant_isolation` **créées mais non activées** ; fonctions `smp_rls_enable()` / `smp_rls_disable()` ; procédure et prérequis documentés | migration 043, `docs/RLS_ACTIVATION.md` |
+| A-011 | `/settings/payment-providers` reflète la configuration réelle (sans secret) | `settings.js` |
+| A-012 | Rôle `staff` créable (accepté par la base depuis la migration 029) | `settings.js` |
+| A-013 | Quota « contacts » aussi appliqué à la création d'un responsable depuis la fiche élève | `students.js` |
+| A-014 | Webhook de paiement public, avant l'analyseur JSON, signature sur les octets reçus, limitation de débit | `index.js`, `onlinePayments.js` |
+| A-015 | Sauvegardes limitées à l'établissement ; fichiers en mode 0600 | `securityCenter.js` |
+| A-016 (partiel) | `BACKUP_DIR` documenté « hors application » ; reste l'export à 8 tables, sans restauration depuis l'écran | `securityCenter.js`, `.env.example` |
+| A-017 | Sessions créées à la connexion, révoquées à la déconnexion, à la révocation, au changement et à la réinitialisation de mot de passe (y compris par l'administrateur) ; jeton refusé si session révoquée | `middleware/auth.js`, `modules/auth.js`, `middleware/session.js`, `settings.js` |
+| A-018, A-019, A-020, A-021 | Écriture « payments » exigée ; URL d'opérateur https non privée ; config partielle sûre ; simulation ignorée en production | `onlinePayments.js` |
+| A-022 | Reçus en ligne dans la série `R-AAAA-nnnnnn` | `onlinePayments.js` |
+| A-023 | `SET NULL (colonne)` sur les clés composites existantes (PostgreSQL 15 ou plus ; sinon inchangé) | migration 042 |
+| A-024 | MFA vérifiée à la connexion, **désactivée par défaut** (`MFA_ENFORCE_LOGIN=true` pour l'activer) | `modules/auth.js` |
+| A-004 | `README.md` relu : sans résidu ; mis à jour | `README.md` |
 
 ## À faire avant fusion (chez le commanditaire)
-1. `node --check` sur les fichiers modifiés ; `npm test` ; `npm run test:integration` (base `_test`). Des tests existants peuvent devoir être adaptés (webhook et signature, lecture de `mfa_secret`, jetons avec `sid`).
-2. `npm run backup`, puis `npm run migrate` (applique 036 à 041) sur une copie avant la production.
-3. Définir `DATA_ENCRYPTION_KEY` en production (voir `.env.example`).
-4. Écrire des tests pour : webhook signé via le serveur complet, révocation de session, filtre `tenant_id` des sauvegardes, refus d'URL privée.
+1. `node --check` sur les fichiers modifiés ; `npm test` ; `npm run test:integration` (base `_test`). Des tests existants peuvent devoir être adaptés (webhook et signature, lecture de `mfa_secret`, jetons avec `sid`, rôles créables, numéro de reçu `OM-…`, réponse de `/settings/payment-providers`).
+2. `npm run backup`, puis `npm run migrate` (applique 036 à 043) sur une **copie** avant la production. La migration 042 crée des clés `NOT VALID` ; les valider plus tard par `ALTER TABLE … VALIDATE CONSTRAINT …` après contrôle des données.
+3. Définir `DATA_ENCRYPTION_KEY` et `BACKUP_DIR` (hors application) en production.
+4. Écrire des tests pour : webhook signé via l'application complète, révocation de session, filtre `tenant_id` des sauvegardes, refus d'URL privée, quota contacts, clés composites (insertion croisée refusée).
 
-## Anomalies restantes (non corrigées, décisions ou migrations à valider)
-- **A-009** clés composites `(id, tenant_id)` manquantes sur de nombreuses tables enfants de 040 ; **A-010** politiques de sécurité par ligne absentes ; **A-023** `ON DELETE SET NULL` sur clés composites : exigent des migrations sur données existantes (Art. 64 et 68) : sauvegarde, test sur copie, autorisation expresse.
-- **A-016** sauvegarde logique partielle (8 tables), pas de restauration depuis l'écran ; stockage par défaut dans le dossier de l'application (variable `BACKUP_DIR` à définir hors application).
-- **A-022** reçus en ligne `OM-PAY-nnnnnn` hors de la série des reçus ; **A-011** `/settings/payment-providers` toujours « non disponible » ; **A-012** rôle `staff` non créable ; **A-013** quota contacts non contrôlé sur `POST /students/:id/parents` ; **A-004** `README.md` non relu.
-- Interface de connexion : pas d'écran pour saisir `mfa_code` ; pas d'écran de gestion des sessions vérifié.
-
-## Problèmes ouverts (hérités)
-- Production (Render suit `main`) : possiblement en panne depuis le 2026-12-12 (conflits de fusion) ; non vérifié. Migrations 036 à 040 à appliquer.
-- Lots A, B, C : vérifications manuelles à communiquer. `localStorage` (jeton) non migré vers le cookie seul. Rôle « user » (portail parent) : lecture des dossiers non retirée.
-- Branches `retrait-audit-cookies-traceurs` (et `-v2`) : décision en attente. Arbitrage ZIP à chaque réponse ou en fin de phase : en attente.
-- SMTP d'établissement, Orange / Moov Money réels, fournisseur de notifications : non configurés. `docs/SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` obsolète (non supprimé). Archivage `docs/archive/` non fait.
+## Points ouverts
+- Interface : écran de connexion sans champ `mfa_code` ; liste déroulante des rôles à vérifier pour `staff` ; écran des sessions non vérifié.
+- RLS : à activer plus tard, après adaptation de `utils/db.js` (contexte par requête) et des accès inter-établissements.
+- A-016 : sauvegarde logique partielle, pas de restauration depuis l'écran (utiliser `npm run backup` / `npm run restore`).
+- Production (Render suit `main`) : possiblement en panne depuis le 2026-12-12 (conflits de fusion) ; non vérifié. Migrations 036 à 043 à appliquer.
+- Hérités : lots A, B, C à vérifier manuellement ; jeton dans `localStorage` ; rôle « user » (lecture des dossiers) ; branches `retrait-audit-cookies-traceurs` (et `-v2`) ; arbitrage ZIP à chaque réponse ou en fin de phase ; SMTP, Orange / Moov Money réels, fournisseur de notifications non configurés ; `SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` obsolète ; archivage `docs/archive/` non fait.
 - Audit : lots 1 à 4 faits (environ 25 % du périmètre) ; reste le contrôle des 46 autres modules et de la correspondance interface/API.
 
 ## Prochaine tâche
-Tests locaux de `fix/audit-corrections` ; si réussis, fusion (d'abord `fix/resolution-fusion-lot-a`, puis cette branche) sur autorisation ; ensuite décision sur A-009, A-010 et A-023, puis reprise de l'audit.
+Tests locaux ; si réussis, fusion de `fix/resolution-fusion-lot-a` puis de `fix/audit-corrections` dans `main` sur autorisation ; puis reprise de l'audit (modules restants, interface/API).
