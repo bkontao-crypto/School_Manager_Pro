@@ -235,13 +235,19 @@ router.get('/intents/:id', wrap(async (req, res) => {
 }));
 
 // Confirmation d'une intention : crée le paiement correspondant (une seule fois) et solde l'intention.
+// Le reçu suit la MÊME série que les paiements saisis à la caisse (compteur « receipt », format R-AAAA-nnnnnn, Art. 23).
 async function confirmIntent(tenantId, intentId, providerTxnId) {
   return db.withTransaction(async (client) => {
     const cur = await client.query('SELECT * FROM payment_intents WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [intentId, tenantId]);
     const intent = cur.rows[0];
     if (!intent) throw new HttpError(404, 'Intention introuvable.');
     if (intent.status === 'paye') return { already: true, intent };
-    const receipt = `OM-${intent.reference}`;
+    const counter = await client.query(
+      `INSERT INTO tenant_counters (tenant_id, name, value) VALUES ($1, 'receipt', 1)
+       ON CONFLICT (tenant_id, name) DO UPDATE SET value = tenant_counters.value + 1 RETURNING value`,
+      [tenantId]
+    );
+    const receipt = `R-${new Date().getFullYear()}-${String(Number(counter.rows[0].value)).padStart(6, '0')}`;
     const pay = await client.query(
       `INSERT INTO payments (tenant_id, student_id, amount, fee_type, method, receipt_number, status, paid_at)
        VALUES ($1, $2, $3, $4, $5, $6, 'paye', now()) RETURNING id`,
