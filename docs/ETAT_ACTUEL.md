@@ -1,37 +1,43 @@
 # État actuel — SCHOOL MANAGER PRO
 
-**Mis à jour :** 2026-12-13 — **Branche de travail :** `fix/resolution-fusion-lot-a` (issue de `main`, commit `5abd0a9`) — non fusionnée, en attente de tests locaux
-**Règle :** le code du dépôt fait foi ; ce fichier peut être en retard. Les points marqués « non vérifié » n'ont pas été contrôlés à cette date.
+**Mis à jour :** 2026-12-14 — **Branche de travail :** `fix/audit-corrections` (issue de `fix/resolution-fusion-lot-a`, elle-même issue de `main` `5abd0a9`) — non fusionnée, **aucun test exécuté**
+**Règle :** le code du dépôt fait foi. Les points « non vérifié » n'ont pas été contrôlés.
 
-## Dernière intervention
-Correction des conflits de fusion laissés dans `main` par la PR #5 (lot A) — anomalies A-001, A-005, A-006 de `docs/AUDIT_COMPLET_SUIVI.md` (branche `audit-complet`) :
-- `backend/src/index.js` : lignes de conflit retirées ; conservés ensemble `enforceReadOnlyLicense`, le cloisonnement `foreign_tenant`, la route `/license` et le quota `contacts` (commit `e1ef69d`).
-- `backend/src/utils/permissions.js` : résidu retiré et déclaration locale en double de `MODULES` supprimée (le catalogue vient de `./contract`) (commit `27b4c7b`).
-- `backend/src/utils/contract.js` : catalogue complété par `discipline`, `events`, `tickets`, `consents` (commit `5dfbc7a`).
-**Non vérifié :** aucun test, ni `node --check`, n'a pu être exécuté dans l'environnement de l'agent. À faire localement avant toute fusion : `node --check backend/src/index.js`, `node --check backend/src/utils/permissions.js`, `npm test`, `npm run test:integration`, démarrage du serveur.
+## Dernière intervention (correction des anomalies de l'audit, demandée par le commanditaire)
+Rien n'a pu être exécuté dans l'environnement de l'agent (ni `node --check`, ni tests, ni migration) : toutes les corrections ci-dessous sont **développées, non testées**.
 
-## Situation du dépôt (constatée dans GitHub le 2026-12-13)
-- `main` (commit `5abd0a9`) contient les lots 2 et 3 (PR #10), le lot A (PR #5) et la continuité documentaire (PR #13). Dans cet état, `index.js` et `permissions.js` sont invalides (voir ci-dessus) : le serveur de `main` ne démarre pas tant que la correction n'est pas fusionnée.
-- Migrations 001 à 040. Doublons de numéros 036 et 037 sans effet : l'exécuteur trie par nom de fichier complet.
-- Fichiers lus et sains : `config.js`, `quota.js`, `http.js`, `security.js`, `auth.js`, `attendances.js`, `students.js`, `settings.js`, `identity.js`. `README.md` et `.env.example` non contrôlés.
-- v2.27.0 (migration 040) : correctif `5a5aebc` (`fix/v2.27.0-erreurs-affichage`) : fusion non vérifiée.
+| Anomalie | Correction | Fichiers |
+|---|---|---|
+| A-001, A-005, A-006 | Conflits de fusion résolus ; catalogue de modules du contrat complété | `index.js`, `permissions.js`, `contract.js` (branche `fix/resolution-fusion-lot-a`) |
+| A-008 | Secrets chiffrés AES-256-GCM (clés d'opérateurs de paiement, secret MFA) ; codes de secours MFA hachés. Anciennes valeurs en clair toujours lisibles, rechiffrées à la prochaine écriture | `utils/secretBox.js` (nouveau), `onlinePayments.js`, `securityCenter.js`, `utils/mfa.js` (nouveau), migration `041_widen_secret_columns.sql` (colonnes en TEXT, additive) |
+| A-014 | Webhook de paiement public, monté avant l'analyseur JSON, signature HMAC calculée sur les octets reçus, limitation de débit | `index.js`, `onlinePayments.js` |
+| A-015 | Liste et vérification des sauvegardes limitées à l'établissement ; fichiers en mode 0600 | `securityCenter.js` |
+| A-017 | Sessions créées à la connexion (`user_sessions`, `sid` dans le jeton) ; session révoquée = jeton refusé ; déconnexion et changement de mot de passe terminent les sessions | `middleware/auth.js`, `modules/auth.js`, `middleware/session.js` |
+| A-018 | `POST /online-payments/intents` exige l'écriture sur « payments » | `onlinePayments.js` |
+| A-019 | URL d'opérateur : https obligatoire, adresses locales et privées refusées, pas de redirection | `onlinePayments.js` |
+| A-020 | `PUT /config` conserve les valeurs omises du même opérateur ; changer d'opérateur n'hérite pas des clés de l'ancien | `onlinePayments.js` |
+| A-021 | Simulation de paiement ignorée en production | `onlinePayments.js` |
+| A-024 | MFA vérifiée à la connexion, **désactivée par défaut** (`MFA_ENFORCE_LOGIN=true` pour l'activer) car l'écran de connexion ne demande pas encore le code | `modules/auth.js`, `utils/mfa.js` |
+| Autre | `POST /security/mfa/setup` refusé si la MFA est déjà active | `securityCenter.js` |
 
-## Tests (déclarés par les commits, non rejoués)
-- Branche `fix/v2.27.0-erreurs-affichage` (2026-12-06) : unitaires 32/32 ; intégration 159/159. Aucun test sur `main` après fusion du lot A.
+## À faire avant fusion (chez le commanditaire)
+1. `node --check` sur les fichiers modifiés ; `npm test` ; `npm run test:integration` (base `_test`). Des tests existants peuvent devoir être adaptés (webhook et signature, lecture de `mfa_secret`, jetons avec `sid`).
+2. `npm run backup`, puis `npm run migrate` (applique 036 à 041) sur une copie avant la production.
+3. Définir `DATA_ENCRYPTION_KEY` en production (voir `.env.example`).
+4. Écrire des tests pour : webhook signé via le serveur complet, révocation de session, filtre `tenant_id` des sauvegardes, refus d'URL privée.
 
-## Problèmes ouverts
-- Production (Render suit `main`) : possiblement en panne depuis la fusion du 2026-12-12 ; non vérifié. Migrations 036 à 040 à appliquer (`npm run backup` puis `npm run migrate`).
-- Colonne `tenants.max_contacts` (quota contacts) : existence non vérifiée (A-007).
-- Contrats avec liste explicite de modules : les 4 nouveaux modules (discipline, événements, tickets, consentements) n'y figurent pas tant que le superadmin ne les ajoute pas ; refus `module_not_in_contract` attendu.
-- Rôle `staff` : présent dans la matrice de permissions, absent de la liste des rôles créables (`settings.js`) : à clarifier.
-- Lots A, B, C : vérifications manuelles des fiches `LOT_A`, `LOT_B`, `LOT_C` à communiquer.
-- Interface non migrée vers le cookie de session (`localStorage`). Rôle « user » (portail parent) : lecture des dossiers non retirée, décision à trancher.
-- Branches `retrait-audit-cookies-traceurs` (et `-v2`) : décision de fusion en attente.
-- Procédure : ZIP à chaque réponse (Avenant n°1) contre fin de phase (`PROCEDURE_AGENT.md`) : arbitrage en attente.
-- Isolation : schéma par client ou `tenant_id` / clés composites : à documenter.
-- SMTP d'établissement, paiement Orange / Moov Money, fournisseur de notifications réel : non configurés.
-- `docs/SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` obsolète (non supprimé) ; archivage dans `docs/archive/` non fait.
-- Audit complet : lots 1 et 2 faits ; lot 3 (routes des modules, SQL des migrations 036 à 040) à faire.
+## Anomalies restantes (non corrigées, décisions ou migrations à valider)
+- **A-009** clés composites `(id, tenant_id)` manquantes sur de nombreuses tables enfants de 040 ; **A-010** politiques de sécurité par ligne absentes ; **A-023** `ON DELETE SET NULL` sur clés composites : exigent des migrations sur données existantes (Art. 64 et 68) : sauvegarde, test sur copie, autorisation expresse.
+- **A-016** sauvegarde logique partielle (8 tables), pas de restauration depuis l'écran ; stockage par défaut dans le dossier de l'application (variable `BACKUP_DIR` à définir hors application).
+- **A-022** reçus en ligne `OM-PAY-nnnnnn` hors de la série des reçus ; **A-011** `/settings/payment-providers` toujours « non disponible » ; **A-012** rôle `staff` non créable ; **A-013** quota contacts non contrôlé sur `POST /students/:id/parents` ; **A-004** `README.md` non relu.
+- Interface de connexion : pas d'écran pour saisir `mfa_code` ; pas d'écran de gestion des sessions vérifié.
+
+## Problèmes ouverts (hérités)
+- Production (Render suit `main`) : possiblement en panne depuis le 2026-12-12 (conflits de fusion) ; non vérifié. Migrations 036 à 040 à appliquer.
+- Lots A, B, C : vérifications manuelles à communiquer. `localStorage` (jeton) non migré vers le cookie seul. Rôle « user » (portail parent) : lecture des dossiers non retirée.
+- Branches `retrait-audit-cookies-traceurs` (et `-v2`) : décision en attente. Arbitrage ZIP à chaque réponse ou en fin de phase : en attente.
+- SMTP d'établissement, Orange / Moov Money réels, fournisseur de notifications : non configurés. `docs/SUIVI_EXECUTION_SCHOOL_MANAGER_PRO.xlsx` obsolète (non supprimé). Archivage `docs/archive/` non fait.
+- Audit : lots 1 à 4 faits (environ 25 % du périmètre) ; reste le contrôle des 46 autres modules et de la correspondance interface/API.
 
 ## Prochaine tâche
-Tests locaux de la branche `fix/resolution-fusion-lot-a` (commandes ci-dessus) ; si réussis, fusion dans `main` sur autorisation, puis audit lot 3.
+Tests locaux de `fix/audit-corrections` ; si réussis, fusion (d'abord `fix/resolution-fusion-lot-a`, puis cette branche) sur autorisation ; ensuite décision sur A-009, A-010 et A-023, puis reprise de l'audit.
