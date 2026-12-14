@@ -1,72 +1,36 @@
 // Sécurité avancée : MFA (TOTP), sessions révocables, sauvegardes planifiées et contrôle d'intégrité.
 //
 // MFA : secret TOTP base32 généré côté serveur, vérification à 6 chiffres (fenêtre ±1 pas de 30 s),
-// codes de secours à usage unique. Aucune dépendance externe : HMAC-SHA1 implémenté ici.
+// codes de secours à usage unique. Le secret est stocké chiffré, les codes de secours sous forme d'empreinte SHA-256.
+// La vérification à la connexion est dans modules/auth.js (activée par MFA_ENFORCE_LOGIN=true, voir ce module).
 //
 // Routes :
-//   POST /api/security/mfa/setup      : générer un secret (non activé)
-//   POST /api/security/mfa/enable     : activer avec un code valide (renvoie les codes de secours)
+//   POST /api/security/mfa/setup      : générer un secret (non activé ; refusé si la MFA est déjà active)
+//   POST /api/security/mfa/enable     : activer avec un code valide (renvoie les codes de secours, une seule fois)
 //   POST /api/security/mfa/disable    : désactiver (mot de passe + code)
-//   GET  /api/security/sessions       : sessions actives · DELETE /sessions/:id (révoquer)
-//   GET  /api/security/backups        : historique · POST /backups (lancer) · GET /backups/:id/verify
+//   GET  /api/security/sessions       : sessions actives · DELETE /sessions/:id (révoquer : le jeton cesse d'être accepté)
+//   GET  /api/security/backups        : historique de l'établissement · POST /backups (lancer) · GET /backups/:id/verify
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const db = require('../utils/db');
-const { validate, isUuid } = require('../utils/validate');
-const { wrap, invalid, HttpError } = require('../utils/http');
+const { isUuid } = require('../utils/validate');
+const { wrap, HttpError } = require('../utils/http');
 const { requireRole } = require('../middleware/auth');
 const { audit } = require('../utils/audit');
 const { verify: verifyPassword } = require('../utils/password');
+const { encrypt, decrypt } = require('../utils/secretBox');
+const { base32Encode, totp, verifyTotp, hashRecovery } = require('../utils/mfa');
 
 const router = express.Router();
 
-// ------------------------------------------------------------------ TOTP
-const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-function base32Encode(buf) {
-  let bits = 0; let value = 0; let out = '';
-  for (const byte of buf) {
-    value = (value << 8) | byte; bits += 8;
-    while (bits >= 5) { out += B32[(value >>> (bits - 5)) & 31]; bits -= 5; }
-  }
-  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
-  return out;
-}
-
-function base32Decode(str) {
-  let bits = 0; let value = 0; const out = [];
-  for (const ch of String(str).toUpperCase().replace(/=+$/, '')) {
-    const idx = B32.indexOf(ch);
-    if (idx === -1) continue;
-    value = (value << 5) | idx; bits += 5;
-    if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; }
-  }
-  return Buffer.from(out);
-}
-
-function totp(secret, step = Math.floor(Date.now() / 30000)) {
-  const key = base32Decode(secret);
-  const buf = Buffer.alloc(8);
-  buf.writeUInt32BE(Math.floor(step / 2 ** 32), 0);
-  buf.writeUInt32BE(step % 2 ** 32, 4);
-  const h = crypto.createHmac('sha1', key).update(buf).digest();
-  const off = h[h.length - 1] & 0x0f;
-  const code = ((h[off] & 0x7f) << 24) | (h[off + 1] << 16) | (h[off + 2] << 8) | h[off + 3];
-  return String(code % 1000000).padStart(6, '0');
-}
-
-function verifyTotp(secret, code) {
-  const step = Math.floor(Date.now() / 30000);
-  for (const d of [-1, 0, 1]) if (totp(secret, step + d) === String(code)) return true;
-  return false;
-}
-
 router.post('/mfa/setup', wrap(async (req, res) => {
+  const cur = await db.query('SELECT mfa_enabled FROM users WHERE id = $1', [req.user.id]);
+  if (cur.rows[0] && cur.rows[0].mfa_enabled) throw new HttpError(409, 'La MFA est déjà active : désactivez-la d\u2019abord (mot de passe et code requis).');
   const secret = base32Encode(crypto.randomBytes(20));
-  await db.query('UPDATE users SET mfa_secret = $2, mfa_enabled = FALSE WHERE id = $1', [req.user.id, secret]);
+  await db.query('UPDATE users SET mfa_secret = $2, mfa_enabled = FALSE WHERE id = $1', [req.user.id, encrypt(secret)]);
   const label = encodeURIComponent(`School Manager Pro:${req.user.name || req.user.id}`);
   res.json({ data: { secret, otpauth_url: `otpauth://totp/${label}?secret=${secret}&issuer=School%20Manager%20Pro` } });
 }));
@@ -76,9 +40,9 @@ router.post('/mfa/enable', wrap(async (req, res) => {
   if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'Code à 6 chiffres attendu.');
   const u = await db.query('SELECT mfa_secret FROM users WHERE id = $1', [req.user.id]);
   if (!u.rows[0] || !u.rows[0].mfa_secret) throw new HttpError(409, 'Aucun secret en attente : lancez d\u2019abord la configuration.');
-  if (!verifyTotp(u.rows[0].mfa_secret, code)) throw new HttpError(401, 'Code invalide.');
+  if (!verifyTotp(decrypt(u.rows[0].mfa_secret) || '', code)) throw new HttpError(401, 'Code invalide.');
   const recovery = Array.from({ length: 8 }, () => crypto.randomBytes(5).toString('hex'));
-  await db.query('UPDATE users SET mfa_enabled = TRUE, mfa_recovery_codes = $2 WHERE id = $1', [req.user.id, recovery]);
+  await db.query('UPDATE users SET mfa_enabled = TRUE, mfa_recovery_codes = $2 WHERE id = $1', [req.user.id, recovery.map(hashRecovery)]);
   await audit(req, { action: 'mfa.enable', entity: 'user', entityId: req.user.id });
   res.json({ data: { enabled: true, recovery_codes: recovery } });
 }));
@@ -89,7 +53,7 @@ router.post('/mfa/disable', wrap(async (req, res) => {
   const u = await db.query('SELECT password_hash, mfa_secret, mfa_enabled FROM users WHERE id = $1', [req.user.id]);
   if (!u.rows.length) throw new HttpError(404, 'Compte introuvable.');
   if (!(await verifyPassword(password, u.rows[0].password_hash))) throw new HttpError(401, 'Mot de passe incorrect.');
-  if (u.rows[0].mfa_enabled && !verifyTotp(u.rows[0].mfa_secret, code)) throw new HttpError(401, 'Code invalide.');
+  if (u.rows[0].mfa_enabled && !verifyTotp(decrypt(u.rows[0].mfa_secret) || '', code)) throw new HttpError(401, 'Code invalide.');
   await db.query('UPDATE users SET mfa_enabled = FALSE, mfa_secret = NULL, mfa_recovery_codes = NULL WHERE id = $1', [req.user.id]);
   await audit(req, { action: 'mfa.disable', entity: 'user', entityId: req.user.id });
   res.json({ data: { enabled: false } });
@@ -98,8 +62,9 @@ router.post('/mfa/disable', wrap(async (req, res) => {
 // ------------------------------------------------------------------ Sessions
 router.get('/sessions', wrap(async (req, res) => {
   const r = await db.query(
-    `SELECT id, ip, user_agent, created_at, expires_at FROM user_sessions
-      WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at DESC`, [req.user.id]);
+    `SELECT id, ip, user_agent, created_at, expires_at, (id = $2) AS current FROM user_sessions
+      WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at DESC`,
+    [req.user.id, req.user.sessionId || null]);
   res.json({ data: r.rows });
 }));
 
@@ -113,15 +78,19 @@ router.delete('/sessions/:id', wrap(async (req, res) => {
 }));
 
 // ------------------------------------------------------------------ Sauvegardes
+// Emplacement : BACKUP_DIR (à placer HORS du dossier de l'application, Art. 54). Par défaut : storage/backups.
 const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || path.join(process.cwd(), 'storage', 'backups'));
 
+// Chaque établissement ne voit que ses propres sauvegardes.
 router.get('/backups', requireRole('admin'), wrap(async (req, res) => {
   const r = await db.query(
-    'SELECT id, kind, status, file_name, size_bytes, sha256, started_at, finished_at, error FROM backup_runs ORDER BY started_at DESC LIMIT 50');
+    `SELECT id, kind, status, file_name, size_bytes, sha256, started_at, finished_at, error
+       FROM backup_runs WHERE tenant_id = $1 ORDER BY started_at DESC LIMIT 50`, [req.tenantId]);
   res.json({ data: r.rows });
 }));
 
 // Sauvegarde logique : export JSON des tables de l'établissement, empreinte SHA-256, vérifiable ensuite.
+// Limite connue : export partiel (8 tables) ; la restauration complète passe par scripts/backup.js et scripts/restore.js.
 router.post('/backups', requireRole('admin'), wrap(async (req, res) => {
   const run = await db.query("INSERT INTO backup_runs (tenant_id, kind) VALUES ($1, 'complet') RETURNING id", [req.tenantId]);
   const id = run.rows[0].id;
@@ -135,15 +104,15 @@ router.post('/backups', requireRole('admin'), wrap(async (req, res) => {
     const body = JSON.stringify({ tenant_id: req.tenantId, generated_at: new Date().toISOString(), tables: dump });
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     const fileName = `backup-${req.tenantId}-${Date.now()}.json`;
-    fs.writeFileSync(path.join(BACKUP_DIR, fileName), body);
+    fs.writeFileSync(path.join(BACKUP_DIR, fileName), body, { mode: 0o600 });
     const sha = crypto.createHash('sha256').update(body).digest('hex');
     await db.query(
-      `UPDATE backup_runs SET status = 'reussi', file_name = $2, size_bytes = $3, sha256 = $4, finished_at = now() WHERE id = $1`,
-      [id, fileName, Buffer.byteLength(body), sha]);
+      `UPDATE backup_runs SET status = 'reussi', file_name = $2, size_bytes = $3, sha256 = $4, finished_at = now() WHERE id = $1 AND tenant_id = $5`,
+      [id, fileName, Buffer.byteLength(body), sha, req.tenantId]);
     await audit(req, { action: 'backup.create', entity: 'backup_run', entityId: id, details: { size: Buffer.byteLength(body) } });
     res.status(201).json({ data: { id, status: 'reussi', file_name: fileName, size_bytes: Buffer.byteLength(body), sha256: sha } });
   } catch (e) {
-    await db.query("UPDATE backup_runs SET status = 'echec', error = $2, finished_at = now() WHERE id = $1", [id, String(e.message).slice(0, 500)]);
+    await db.query("UPDATE backup_runs SET status = 'echec', error = $2, finished_at = now() WHERE id = $1 AND tenant_id = $3", [id, String(e.message).slice(0, 500), req.tenantId]);
     throw e;
   }
 }));
@@ -151,7 +120,7 @@ router.post('/backups', requireRole('admin'), wrap(async (req, res) => {
 // Contrôle d'intégrité : recalcule l'empreinte du fichier et la compare à celle enregistrée.
 router.get('/backups/:id/verify', requireRole('admin'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
-  const r = await db.query('SELECT file_name, sha256, status FROM backup_runs WHERE id = $1', [req.params.id]);
+  const r = await db.query('SELECT file_name, sha256, status FROM backup_runs WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
   if (!r.rows.length) throw new HttpError(404, 'Sauvegarde introuvable.');
   const b = r.rows[0];
   if (b.status !== 'reussi' || !b.file_name) return res.json({ data: { intact: false, reason: 'Sauvegarde non aboutie.' } });
