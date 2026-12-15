@@ -3,39 +3,65 @@
 // Principe : le module ne dépend d'aucun SDK. Chaque opérateur est un ADAPTATEUR décrit par
 //   - une URL de création de paiement (POST JSON) ;
 //   - une signature HMAC-SHA256 des notifications entrantes (en-tête X-Signature) ;
-//   - un mode « simulation » (PAYMENTS_SIMULATE=true) qui n'appelle rien et confirme localement,
+//   - un mode « simulation » (PAYMENTS_SIMULATE=true, interdit en production) qui n'appelle rien et confirme localement,
 //     pour tester de bout en bout sans compte marchand.
 //
 // Configuration par établissement (table payment_provider_config) ou, à défaut, par l'environnement :
 //   ORANGE_MONEY_MERCHANT_ID / ORANGE_MONEY_API_KEY / ORANGE_MONEY_WEBHOOK_SECRET / ORANGE_MONEY_BASE_URL
 //   MOOV_MONEY_MERCHANT_ID  / MOOV_MONEY_API_KEY  / MOOV_MONEY_WEBHOOK_SECRET  / MOOV_MONEY_BASE_URL
+// Les secrets enregistrés en base sont chiffrés (utils/secretBox.js) ; les anciennes valeurs en clair restent lisibles.
 //
-// Routes :
+// Routes (authentifiées, montées dans index.js) :
 //   GET  /api/online-payments/providers        : état des opérateurs pour l'établissement
 //   PUT  /api/online-payments/config           : enregistrer les identifiants (admin)
-//   POST /api/online-payments/intents          : créer une intention (montant, payeur, élève)
+//   POST /api/online-payments/intents          : créer une intention (écriture « payments » exigée)
 //   GET  /api/online-payments/intents          : lister les intentions
 //   GET  /api/online-payments/intents/:id      : détail
 //   POST /api/online-payments/intents/:id/simulate : confirmer en mode simulation (admin)
-//   POST /api/online-payments/webhook/:provider : notification opérateur (public, signée)
 //   POST /api/online-payments/reconcile        : rapprocher les intentions en attente (admin)
+// Route PUBLIQUE (webhookRouter, montée AVANT l'authentification et AVANT l'analyseur JSON global) :
+//   POST /api/online-payments/webhook/:provider : notification opérateur, signature HMAC calculée sur les octets reçus.
 
 const express = require('express');
 const crypto = require('node:crypto');
+const net = require('node:net');
+const config = require('../config');
 const db = require('../utils/db');
 const { validate, isUuid } = require('../utils/validate');
 const { wrap, invalid, pageParams, HttpError } = require('../utils/http');
 const { requireRole } = require('../middleware/auth');
+const { requireWrite } = require('../utils/permissions');
 const { audit } = require('../utils/audit');
+const { encrypt, decrypt } = require('../utils/secretBox');
 
 const router = express.Router();
+const webhookRouter = express.Router();
 
 const PROVIDERS = {
   orange_money: { name: 'Orange Money', envPrefix: 'ORANGE_MONEY' },
   moov_money: { name: 'Moov Money', envPrefix: 'MOOV_MONEY' }
 };
 
-const simulate = () => String(process.env.PAYMENTS_SIMULATE || '').toLowerCase() === 'true';
+// La simulation confirme de faux paiements : elle est refusée en production, quelle que soit la variable.
+const simulate = () => String(process.env.PAYMENTS_SIMULATE || '').toLowerCase() === 'true' && !config.isProd;
+
+// Adresse d'opérateur acceptée : https (http seulement hors production), jamais une adresse locale ou privée
+// (le serveur appelle cette URL avec la clé de l'établissement : on évite qu'elle vise le réseau interne).
+function isSafeBaseUrl(value) {
+  let u;
+  try { u = new URL(value); } catch (e) { return false; }
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && !config.isProd)) return false;
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  const kind = net.isIP(host);
+  if (kind === 4) {
+    const [a, b] = host.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return false;
+  } else if (kind === 6) {
+    if (host === '::1' || host === '::' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith('::ffff:')) return false;
+  }
+  return true;
+}
 
 // Identifiants effectifs : la ligne de l'établissement prime sur l'environnement.
 async function providerConfig(tenantId, provider) {
@@ -48,9 +74,9 @@ async function providerConfig(tenantId, provider) {
   const e = process.env;
   const cfg = {
     merchantId: row.merchant_id || e[`${p.envPrefix}_MERCHANT_ID`] || '',
-    apiKey: row.api_key || e[`${p.envPrefix}_API_KEY`] || '',
-    apiSecret: row.api_secret || e[`${p.envPrefix}_API_SECRET`] || '',
-    webhookSecret: row.webhook_secret || e[`${p.envPrefix}_WEBHOOK_SECRET`] || '',
+    apiKey: decrypt(row.api_key) || e[`${p.envPrefix}_API_KEY`] || '',
+    apiSecret: decrypt(row.api_secret) || e[`${p.envPrefix}_API_SECRET`] || '',
+    webhookSecret: decrypt(row.webhook_secret) || e[`${p.envPrefix}_WEBHOOK_SECRET`] || '',
     baseUrl: (row.base_url || e[`${p.envPrefix}_BASE_URL`] || '').replace(/\/+$/, ''),
     enabled: row.enabled === true
   };
@@ -82,6 +108,7 @@ async function nextReference(client, tenantId) {
 async function requestPayment(cfg, { reference, amount, phone, currency }) {
   if (simulate()) return { providerTxnId: `SIM-${reference}`, payUrl: null, simulated: true };
   if (!cfg.baseUrl) throw new HttpError(503, 'URL de l\u2019opérateur non configurée.');
+  if (!isSafeBaseUrl(cfg.baseUrl)) throw new HttpError(503, 'URL de l\u2019opérateur refusée (adresse non autorisée).');
   const res = await fetch(`${cfg.baseUrl}/payments`, {
     method: 'POST',
     headers: {
@@ -90,6 +117,7 @@ async function requestPayment(cfg, { reference, amount, phone, currency }) {
       'X-Merchant-Id': cfg.merchantId
     },
     body: JSON.stringify({ reference, amount, currency, msisdn: phone }),
+    redirect: 'error',
     signal: AbortSignal.timeout(20000)
   });
   const data = await res.json().catch(() => ({}));
@@ -110,6 +138,11 @@ router.get('/providers', wrap(async (req, res) => {
   res.json({ data: out });
 }));
 
+// Une valeur omise conserve l'ancienne valeur du MÊME opérateur ; changer d'opérateur repart de zéro (les clés de
+// l'ancien opérateur ne sont jamais réutilisées pour le nouveau).
+const keep = (col) => `CASE WHEN payment_provider_config.provider = EXCLUDED.provider
+        THEN COALESCE(EXCLUDED.${col}, payment_provider_config.${col}) ELSE EXCLUDED.${col} END`;
+
 router.put('/config', requireRole('admin'), wrap(async (req, res) => {
   const { values, errors } = validate(req.body, {
     provider: { type: 'enum', required: true, values: Object.keys(PROVIDERS) },
@@ -121,20 +154,24 @@ router.put('/config', requireRole('admin'), wrap(async (req, res) => {
     enabled: { type: 'boolean' }
   });
   if (errors.length) return invalid(res, errors);
+  if (values.base_url && !isSafeBaseUrl(values.base_url)) {
+    return invalid(res, [{ field: 'base_url', message: 'Adresse refusée : https obligatoire, adresse locale ou privée interdite.' }]);
+  }
   await db.query(
     `INSERT INTO payment_provider_config (tenant_id, provider, merchant_id, api_key, api_secret, webhook_secret, base_url, enabled, updated_by, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
-     ON CONFLICT (tenant_id) DO UPDATE SET provider = EXCLUDED.provider, merchant_id = EXCLUDED.merchant_id,
-       api_key = EXCLUDED.api_key, api_secret = EXCLUDED.api_secret, webhook_secret = EXCLUDED.webhook_secret,
-       base_url = EXCLUDED.base_url, enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-    [req.tenantId, values.provider, values.merchant_id || null, values.api_key || null, values.api_secret || null,
-      values.webhook_secret || null, values.base_url || null, values.enabled === true, req.user.id]
+     ON CONFLICT (tenant_id) DO UPDATE SET
+       merchant_id = ${keep('merchant_id')}, api_key = ${keep('api_key')}, api_secret = ${keep('api_secret')},
+       webhook_secret = ${keep('webhook_secret')}, base_url = ${keep('base_url')},
+       provider = EXCLUDED.provider, enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    [req.tenantId, values.provider, values.merchant_id || null, encrypt(values.api_key || null), encrypt(values.api_secret || null),
+      encrypt(values.webhook_secret || null), values.base_url || null, values.enabled === true, req.user.id]
   );
   await audit(req, { action: 'online_payment.config', entity: 'payment_provider_config', details: { provider: values.provider, enabled: values.enabled === true } });
   res.json({ data: { provider: values.provider, enabled: values.enabled === true } });
 }));
 
-router.post('/intents', wrap(async (req, res) => {
+router.post('/intents', requireWrite('payments'), wrap(async (req, res) => {
   const { values, errors } = validate(req.body, {
     provider: { type: 'enum', required: true, values: Object.keys(PROVIDERS) },
     amount: { type: 'number', required: true, exclusiveMin: 0, max: 100000000 },
@@ -198,13 +235,19 @@ router.get('/intents/:id', wrap(async (req, res) => {
 }));
 
 // Confirmation d'une intention : crée le paiement correspondant (une seule fois) et solde l'intention.
+// Le reçu suit la MÊME série que les paiements saisis à la caisse (compteur « receipt », format R-AAAA-nnnnnn, Art. 23).
 async function confirmIntent(tenantId, intentId, providerTxnId) {
   return db.withTransaction(async (client) => {
     const cur = await client.query('SELECT * FROM payment_intents WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [intentId, tenantId]);
     const intent = cur.rows[0];
     if (!intent) throw new HttpError(404, 'Intention introuvable.');
     if (intent.status === 'paye') return { already: true, intent };
-    const receipt = `OM-${intent.reference}`;
+    const counter = await client.query(
+      `INSERT INTO tenant_counters (tenant_id, name, value) VALUES ($1, 'receipt', 1)
+       ON CONFLICT (tenant_id, name) DO UPDATE SET value = tenant_counters.value + 1 RETURNING value`,
+      [tenantId]
+    );
+    const receipt = `R-${new Date().getFullYear()}-${String(Number(counter.rows[0].value)).padStart(6, '0')}`;
     const pay = await client.query(
       `INSERT INTO payments (tenant_id, student_id, amount, fee_type, method, receipt_number, status, paid_at)
        VALUES ($1, $2, $3, $4, $5, $6, 'paye', now()) RETURNING id`,
@@ -220,22 +263,24 @@ async function confirmIntent(tenantId, intentId, providerTxnId) {
 }
 
 router.post('/intents/:id/simulate', requireRole('admin'), wrap(async (req, res) => {
-  if (!simulate()) throw new HttpError(400, 'La simulation est désactivée (PAYMENTS_SIMULATE).');
+  if (!simulate()) throw new HttpError(400, 'La simulation est désactivée (PAYMENTS_SIMULATE, interdite en production).');
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
   const r = await confirmIntent(req.tenantId, req.params.id, `SIM-${Date.now()}`);
   await audit(req, { action: 'online_payment.intent.simulate', entity: 'payment_intent', entityId: req.params.id });
   res.json({ data: { status: 'paye', already: r.already, payment_id: r.paymentId || null } });
 }));
 
-// Notification opérateur : corps brut conservé pour vérifier la signature HMAC.
-router.post('/webhook/:provider', express.raw({ type: '*/*', limit: '64kb' }), wrap(async (req, res) => {
+// Notification opérateur : route PUBLIQUE, montée dans index.js avant l'authentification et avant express.json,
+// pour que le corps arrive en octets bruts et que la signature HMAC porte sur exactement ce que l'opérateur a signé.
+webhookRouter.post('/:provider', express.raw({ type: '*/*', limit: '64kb' }), wrap(async (req, res) => {
   const provider = req.params.provider;
   if (!PROVIDERS[provider]) throw new HttpError(404, 'Opérateur inconnu.');
-  const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body || {});
+  if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'Corps de la notification illisible.');
+  const raw = req.body.toString('utf8');
   let payload;
   try { payload = JSON.parse(raw); } catch (e) { throw new HttpError(400, 'Corps JSON invalide.'); }
 
-  const tenantId = payload.tenant_id || req.query.tenant_id;
+  const tenantId = (payload && payload.tenant_id) || req.query.tenant_id;
   if (!tenantId || !isUuid(tenantId)) throw new HttpError(400, 'Établissement manquant.');
   const cfg = await providerConfig(tenantId, provider);
   if (!cfg.webhookSecret) throw new HttpError(503, 'Secret de notification non configuré.');
@@ -253,7 +298,7 @@ router.post('/webhook/:provider', express.raw({ type: '*/*', limit: '64kb' }), w
   if (['success', 'paid', 'paye', 'completed'].includes(status)) {
     await confirmIntent(tenantId, intent.id, payload.transaction_id || payload.id || null);
   } else if (['failed', 'echoue', 'cancelled', 'annule'].includes(status)) {
-    await db.query('UPDATE payment_intents SET status = $2, failure_reason = $3, updated_at = now() WHERE id = $1 AND tenant_id = $4',
+    await db.query('UPDATE payment_intents SET status = $2, failure_reason = $3, updated_at = now() WHERE id = $1 AND tenant_id = $4 AND status = \'en_attente\'',
       [intent.id, status.startsWith('cancel') || status === 'annule' ? 'annule' : 'echoue', String(payload.message || '').slice(0, 300), tenantId]);
   }
   await audit({ tenantId, user: null }, { action: 'online_payment.webhook', entity: 'payment_intent', entityId: intent.id, details: { provider, status } });
@@ -270,10 +315,11 @@ router.post('/reconcile', requireRole('admin'), wrap(async (req, res) => {
   const out = { checked: pending.rows.length, confirmed: 0, failed: 0, skipped: 0 };
   for (const it of pending.rows) {
     const cfg = await providerConfig(req.tenantId, it.provider);
-    if (!cfg.available || simulate() || !cfg.baseUrl) { out.skipped += 1; continue; }
+    if (!cfg.available || simulate() || !cfg.baseUrl || !isSafeBaseUrl(cfg.baseUrl)) { out.skipped += 1; continue; }
     try {
       const r = await fetch(`${cfg.baseUrl}/payments/${encodeURIComponent(it.provider_txn_id || it.reference)}`, {
         headers: { Authorization: `Bearer ${cfg.apiKey}`, 'X-Merchant-Id': cfg.merchantId },
+        redirect: 'error',
         signal: AbortSignal.timeout(15000)
       });
       const data = await r.json().catch(() => ({}));
@@ -290,6 +336,8 @@ router.post('/reconcile', requireRole('admin'), wrap(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.webhookRouter = webhookRouter;
 module.exports.PROVIDERS = PROVIDERS;
 module.exports.sign = sign;
 module.exports.confirmIntent = confirmIntent;
+module.exports.isSafeBaseUrl = isSafeBaseUrl;

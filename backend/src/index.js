@@ -67,8 +67,8 @@ function buildApi() {
 
   // Cloisonnement strict : une requête ne peut jamais désigner un autre établissement que celui du jeton.
   // Toute tentative (en-tête x-tenant-id, ?tenant_id=, corps tenant_id) est refusée explicitement.
+  // (Le webhook des opérateurs de paiement n'est plus ici : il est public et monté dans createApp.)
   scoped.use((req, res, next) => {
-    if (req.path.startsWith('/online-payments/webhook')) return next();
     const claimed = [req.headers['x-tenant-id'], req.query.tenant_id, req.query.tenantId,
       req.body && req.body.tenant_id, req.body && req.body.tenantId]
       .filter((v) => v !== undefined && v !== null && v !== '');
@@ -130,7 +130,7 @@ function buildApi() {
   // ---------------------------------------------------------------------------------------------
   // Accès et profils : 19 profils, droits par action, périmètres, validation hiérarchique.
   scoped.use('/access', require('./modules/access'));
-  // Paiement en ligne Orange Money / Moov Money (adaptateur configurable, webhook signé).
+  // Paiement en ligne Orange Money / Moov Money (adaptateur configurable ; le webhook signé est public, voir createApp).
   scoped.use('/online-payments', gateRead('payments'), require('./modules/onlinePayments'));
   // Notifications : modèles, file de reprise, fournisseurs, abonnements push.
   scoped.use('/notification-center', gateRead('notifications'), require('./modules/notificationCenter'));
@@ -184,6 +184,13 @@ function createApp() {
 
   app.use(securityHeaders);
   app.use(cors);
+
+  // Webhook des opérateurs de paiement : PUBLIC (l'opérateur n'a pas de jeton) et lu en octets bruts, donc monté
+  // AVANT l'analyseur JSON global ; l'authenticité est garantie par la signature HMAC de chaque établissement.
+  app.use('/api/online-payments/webhook',
+    rateLimit({ windowMs: 60 * 1000, max: config.rateLimitApiPerMinute }),
+    require('./modules/onlinePayments').webhookRouter);
+
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api', buildApi());

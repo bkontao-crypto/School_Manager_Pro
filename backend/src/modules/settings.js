@@ -174,9 +174,23 @@ settings.delete('/permissions', requireRole('admin'), wrap(async (req, res) => {
   res.json({ data: (await permissions.matrix(req.tenantId)).matrix });
 }));
 
-// Paiement en ligne (Orange Money / Moov Money) : prévu mais NON disponible. Aucune transaction n'est possible.
+// Paiement en ligne des frais scolaires (Orange Money / Moov Money) : état réel de l'établissement.
+// La configuration et les paiements passent par /api/online-payments ; ici, lecture seule, sans aucun secret.
+// Le paiement en ligne des factures d'abonnement de la plateforme reste non disponible (ci-dessous).
 settings.get('/payment-providers', requireRole('admin'), wrap(async (req, res) => {
-  res.json({ data: { enabled: false, providers: onlinePayments.PROVIDERS, message: onlinePayments.UNAVAILABLE.message } });
+  const r = await db.query(
+    `SELECT provider, enabled, (merchant_id IS NOT NULL AND api_key IS NOT NULL) AS configured
+       FROM payment_provider_config WHERE tenant_id = $1`, [req.tenantId]);
+  const row = r.rows[0];
+  const enabled = !!(row && row.enabled && row.configured);
+  res.json({ data: {
+    enabled,
+    configured: !!(row && row.configured),
+    provider: row ? row.provider : null,
+    providers: onlinePayments.PROVIDERS,
+    manage: '/api/online-payments',
+    message: enabled ? null : onlinePayments.UNAVAILABLE.message
+  } });
 }));
 settings.post('/subscription/invoices/:id/pay-online', requireRole('admin'), wrap(async (req, res) => {
   res.status(503).json({ error: onlinePayments.UNAVAILABLE.message, code: onlinePayments.UNAVAILABLE.code });
@@ -184,7 +198,8 @@ settings.post('/subscription/invoices/:id/pay-online', requireRole('admin'), wra
 
 const users = express.Router();
 users.use(requireRole('admin'));
-const ROLES = ['admin', 'gerant', 'teacher', 'accountant', 'user'];
+// « staff » (personnel) : rôle prévu par la matrice de permissions et accepté par la base (migration 029).
+const ROLES = ['admin', 'gerant', 'teacher', 'accountant', 'staff', 'user'];
 
 users.get('/', wrap(async (req, res) => {
   const { limit, offset } = pageParams(req.query);
@@ -252,6 +267,7 @@ users.put('/:id', wrap(async (req, res) => {
 }));
 
 // Réinitialisation du mot de passe d'un utilisateur par l'administrateur (mot de passe oublié).
+// Les sessions ouvertes de ce compte sont terminées (le jeton déjà émis cesse d'être accepté).
 users.put('/:id/password', wrap(async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
   const { values, errors } = validate(req.body, { new_password: { type: 'string', required: true, max: 200, noTrim: true } });
@@ -260,6 +276,9 @@ users.put('/:id/password', wrap(async (req, res) => {
   if (errors.length) return invalid(res, errors);
   const r = await db.query('UPDATE users SET password_hash = $3 WHERE id = $1 AND tenant_id = $2 RETURNING id', [req.params.id, req.tenantId, await password.hash(values.new_password)]);
   if (!r.rows.length) throw new HttpError(404, 'Utilisateur introuvable.');
+  try {
+    await db.query('UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [r.rows[0].id]);
+  } catch (e) { console.error('[sessions] révocation impossible :', e.message); }
   await audit(req, { action: 'user.password_reset', entity: 'user', entityId: r.rows[0].id });
   res.json({ data: { changed: true } });
 }));
