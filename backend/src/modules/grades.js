@@ -4,6 +4,8 @@
 //   saisie → validee   (POST /:id/validate)
 //   saisie → annulee   (POST /:id/cancel)
 // Les notes validées ou annulées ne sont plus modifiables ici ; leur correction relève de PH1-09 (procédure tracée).
+// Périmètre (N-015) : un rôle limité à certaines classes (permission_scopes) ne voit et ne saisit que les notes de ces classes.
+// Une note sans date reçoit la date du jour : elle est donc soumise au contrôle des périodes clôturées (N-019).
 
 const express = require('express');
 const db = require('../utils/db');
@@ -13,6 +15,7 @@ const { requireRole } = require('../middleware/auth');
 const { audit } = require('../utils/audit');
 const { isUuid } = require('../utils/validate');
 const { requireWrite } = require('../utils/permissions');
+const { loadClassScope, classClause } = require('../utils/scopes');
 
 // Barème de l'établissement (10 ou 20).
 async function scaleMax(tenantId) {
@@ -26,7 +29,7 @@ const checkMotif = (reason) => {
   return reason.trim();
 };
 
-const router = makeResource({
+const resource = makeResource({
   entity: 'grade',
   table: 'grades',
   from: `grades g JOIN students s ON s.id = g.student_id AND s.tenant_id = g.tenant_id`,
@@ -49,11 +52,17 @@ const router = makeResource({
   },
   // Statut imposé côté serveur : le client ne peut pas créer une note déjà validée.
   defaults: () => ({ status: 'saisie' }),
-  // Une période clôturée ne reçoit plus de notes (ordonnance §5.2).
+  // Lecture limitée au périmètre de classes du rôle (aucune restriction si aucun périmètre n'est défini).
+  scope: (req, ph) => classClause(req.classScope, 's.class_id', ph),
+  // Une période clôturée ne reçoit plus de notes (ordonnance §5.2) ; l'élève doit être dans le périmètre du rôle.
   guard: async (req, values) => {
     const max = await scaleMax(req.tenantId);
     if (values.score > max) throw new HttpError(400, `La note ne peut pas dépasser ${max} (barème de l’établissement).`);
-    if (!values.date) return;
+    if (req.classScope) {
+      const s = await db.query('SELECT class_id FROM students WHERE id = $1 AND tenant_id = $2', [values.student_id, req.tenantId]);
+      if (!s.rows.length || !req.classScope.includes(s.rows[0].class_id)) throw new HttpError(403, 'Cet élève est hors de votre périmètre.');
+    }
+    if (!values.date) values.date = new Date().toISOString().slice(0, 10); // modifie l'objet inséré par la ressource
     const r = await db.query(
       'SELECT name FROM academic_periods WHERE tenant_id = $1 AND closed_at IS NOT NULL AND $2::date BETWEEN start_date AND end_date LIMIT 1',
       [req.tenantId, values.date]
@@ -63,6 +72,11 @@ const router = makeResource({
   module: 'grades',
   exportCsv: { filename: 'notes.csv', columns: [['student_name', 'Élève'], ['subject', 'Matière'], ['evaluation_type', 'Évaluation'], ['score', 'Note'], ['coefficient', 'Coefficient'], ['date', 'Date'], ['status', 'Statut']] }
 });
+
+// Le périmètre est chargé avant toute route de la ressource.
+const router = express.Router();
+router.use(loadClassScope('grades'));
+router.use(resource);
 
 // La date de la note tombe dans une période clôturée de son établissement (expression SQL réutilisable).
 const inClosedPeriod = (a) => `EXISTS (SELECT 1 FROM academic_periods p WHERE p.tenant_id = ${a}.tenant_id AND p.closed_at IS NOT NULL AND ${a}.date BETWEEN p.start_date AND p.end_date)`;
@@ -99,8 +113,12 @@ router.post('/:id/corrections', requireWrite('grades'), wrap(async (req, res) =>
   const max = await scaleMax(req.tenantId);
   if (newScore > max) throw new HttpError(400, `La note ne peut pas dépasser ${max} (barème de l’établissement).`);
   const reason = checkMotif(req.body && req.body.reason);
-  const g = await db.query('SELECT status, score FROM grades WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
+  const g = await db.query(
+    'SELECT g.status, g.score, s.class_id FROM grades g JOIN students s ON s.id = g.student_id AND s.tenant_id = g.tenant_id WHERE g.id = $1 AND g.tenant_id = $2',
+    [req.params.id, req.tenantId]
+  );
   if (!g.rows.length) throw new HttpError(404, 'Note introuvable.');
+  if (req.classScope && !req.classScope.includes(g.rows[0].class_id)) throw new HttpError(404, 'Note introuvable.');
   if (g.rows[0].status !== 'validee') throw new HttpError(409, 'Seule une note validée peut faire l’objet d’une correction.');
   let row;
   try {
