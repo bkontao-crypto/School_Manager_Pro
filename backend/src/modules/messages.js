@@ -1,6 +1,7 @@
 // Messagerie interne : conversations et messages, réservés aux participants de chaque conversation (ordonnance §4.1).
 // Règles (décision D3, option A) :
 //  - l'administrateur de l'établissement voit toutes les conversations de son établissement et peut y écrire ;
+//  - toute lecture par l'administrateur d'une conversation dont il n'est PAS participant est journalisée (N-024, Art. 28 et 60) ;
 //  - un utilisateur ne voit que les conversations auxquelles il participe ; une conversation inaccessible est traitée comme inexistante (404) ;
 //  - le créateur d'une nouvelle conversation en devient participant gestionnaire ;
 //  - les conversations antérieures n'ont pour participants que leurs expéditeurs connus (migration 026).
@@ -16,6 +17,7 @@ const { audit } = require('../utils/audit');
 
 const router = express.Router();
 const isAdmin = (req) => req.user.role === 'admin';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Clause SQL : l'utilisateur courant participe à la conversation désignée par l'expression donnée.
 const participantOf = (conversationExpr, req, ph) => `EXISTS (
@@ -46,6 +48,18 @@ router.use('/conversations', makeResource({
     return row;
   }),
   module: 'messages'
+}));
+
+// Lecture des messages par l'administrateur hors de ses propres conversations : accès journalisé.
+router.use('/messages', wrap(async (req, res, next) => {
+  if (req.method === 'GET' && isAdmin(req) && UUID.test(String(req.query.conversation_id || ''))) {
+    const p = await db.query(
+      'SELECT 1 FROM conversation_participants WHERE conversation_id = $1 AND tenant_id = $2 AND user_id = $3',
+      [req.query.conversation_id, req.tenantId, req.user.id]
+    );
+    if (!p.rows.length) await audit(req, { action: 'message.admin_read', entity: 'conversation', entityId: req.query.conversation_id });
+  }
+  return next();
 }));
 
 router.use('/messages', makeResource({
@@ -95,8 +109,6 @@ router.use('/messages', makeResource({
 }));
 
 // ---- Participants d'une conversation (ordonnance §4.1, point 2) ----
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 const checkUuid = (...names) => (req, res, next) => {
   if (names.every((n) => UUID.test(req.params[n] || ''))) return next();
   return res.status(400).json({ error: 'Identifiant invalide.' });
