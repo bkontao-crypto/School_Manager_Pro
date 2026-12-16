@@ -9,7 +9,7 @@
 //  - les comptes, paramètres, identité et facturation de l'abonnement restent réservés à l'administrateur.
 
 const db = require('./db');
-// Le catalogue des modules (y compris discipline, événements, tickets et consentements) est défini une seule fois dans ./contract.
+// Le catalogue des modules (y compris discipline, événements, tickets, consentements, groupes, analyses) est défini une seule fois dans ./contract.
 const { MODULES, isModuleAllowed } = require('./contract');
 
 const LEVELS = ['none', 'read', 'write'];
@@ -30,9 +30,12 @@ const DEFAULT_WRITE = {
 };
 const DEFAULT_READ_ONLY_ROLES = { reports: ['accountant'] }; // rapports : comptable seulement (en plus de l'administrateur)
 // Aucun accès par défaut hors administrateur (D1 : paiements sauf comptable ; D2 : RH réservées à l'administrateur).
+// Multi-établissements : direction seulement (chiffres consolidés) ; analyses avancées : direction et comptabilité.
 const DEFAULT_HIDDEN = {
   payments: ['gerant', 'teacher', 'staff', 'user'],
-  hr: ['gerant', 'teacher', 'accountant', 'staff', 'user']
+  hr: ['gerant', 'teacher', 'accountant', 'staff', 'user'],
+  groups: ['teacher', 'accountant', 'staff', 'user'],
+  intelligence: ['teacher', 'staff', 'user']
 };
 
 function defaultLevel(role, module) {
