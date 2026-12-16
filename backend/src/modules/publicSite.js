@@ -10,8 +10,13 @@
 // Routes internes :
 //   GET/PUT /api/public-site               : paramètres de la vitrine (admin)
 //   GET     /api/public-site/pre-registrations · POST /:id/decide
+//
+// Contrôles de l'audit : la liste des préinscriptions (données d'enfants et de responsables) est réservée à
+// l'administrateur, au gérant et au personnel (N-005) ; référence de préinscription aléatoire et unique, limitation bornée,
+// champ piège anti-robot, couleur de thème validée (N-006).
 
 const express = require('express');
+const crypto = require('node:crypto');
 const db = require('../utils/db');
 const { validate, isUuid } = require('../utils/validate');
 const { wrap, invalid, pageParams, HttpError } = require('../utils/http');
@@ -21,10 +26,14 @@ const { audit } = require('../utils/audit');
 const publicRouter = express.Router();
 const router = express.Router();
 
-// Limitation simple en mémoire : 5 préinscriptions par IP et par heure.
+// Limitation simple en mémoire : 5 préinscriptions par IP et par heure ; table purgée pour rester bornée.
 const hits = new Map();
 function allow(ip) {
   const now = Date.now();
+  if (hits.size > 5000) {
+    for (const [k, list] of hits) { if (!list.some((t) => now - t < 3600000)) hits.delete(k); }
+    if (hits.size > 5000) hits.clear();
+  }
   const list = (hits.get(ip) || []).filter((t) => now - t < 3600000);
   if (list.length >= 5) { hits.set(ip, list); return false; }
   list.push(now); hits.set(ip, list);
@@ -45,6 +54,10 @@ publicRouter.get('/site/:slug', wrap(async (req, res) => {
 publicRouter.post('/site/:slug/pre-register', wrap(async (req, res) => {
   const ip = req.ip || 'inconnu';
   if (!allow(ip)) throw new HttpError(429, 'Trop de demandes. Réessayez plus tard.');
+  // Champ piège : invisible pour une personne, rempli par les robots. Réponse identique, rien n'est enregistré.
+  if (req.body && typeof req.body.website === 'string' && req.body.website.trim()) {
+    return res.status(201).json({ data: { reference: 'PRE-ENREGISTREE', status: 'recue', created_at: new Date().toISOString() } });
+  }
   const slug = String(req.params.slug || '').toLowerCase();
   const site = await db.query('SELECT tenant_id FROM public_site_settings WHERE slug = $1 AND published = TRUE', [slug]);
   if (!site.rows.length) throw new HttpError(404, 'Établissement introuvable.');
@@ -60,7 +73,7 @@ publicRouter.post('/site/:slug/pre-register', wrap(async (req, res) => {
   });
   if (errors.length) return invalid(res, errors);
   const tenantId = site.rows[0].tenant_id;
-  const ref = `PRE-${Date.now().toString(36).toUpperCase()}`;
+  const ref = `PRE-${crypto.randomBytes(5).toString('hex').toUpperCase()}`; // aléatoire : non devinable, unique en pratique
   const r = await db.query(
     `INSERT INTO pre_registrations (tenant_id, reference, child_first_name, child_last_name, child_birth_date,
        level_requested, guardian_name, guardian_phone, guardian_email, message)
@@ -89,7 +102,7 @@ router.put('/', requireRole('admin'), wrap(async (req, res) => {
     phone: { type: 'string', max: 40, nullable: true },
     email: { type: 'string', max: 255, nullable: true },
     logo_url: { type: 'url', nullable: true },
-    theme_color: { type: 'string', max: 20, nullable: true },
+    theme_color: { type: 'string', max: 20, nullable: true, pattern: /^#[0-9a-fA-F]{6}$/, patternMessage: 'Couleur au format #RRGGBB' },
     published: { type: 'boolean' }
   });
   if (errors.length) return invalid(res, errors);
@@ -111,7 +124,8 @@ router.put('/', requireRole('admin'), wrap(async (req, res) => {
   res.json({ data: r.rows[0] });
 }));
 
-router.get('/pre-registrations', wrap(async (req, res) => {
+// Données d'enfants et de responsables : réservées aux agents habilités (Art. 32, 60).
+router.get('/pre-registrations', requireRole('admin', 'gerant', 'staff'), wrap(async (req, res) => {
   const { limit, offset } = pageParams(req.query);
   const params = [req.tenantId];
   let where = 'tenant_id = $1';
@@ -123,6 +137,7 @@ router.get('/pre-registrations', wrap(async (req, res) => {
             guardian_name, guardian_phone, guardian_email, message, status, created_at, processed_at
        FROM pre_registrations WHERE ${where} ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset]);
+  await audit(req, { action: 'pre_registration.list', entity: 'pre_registration', details: { rows: r.rows.length } });
   res.json({ data: r.rows });
 }));
 
