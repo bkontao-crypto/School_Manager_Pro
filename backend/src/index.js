@@ -54,6 +54,7 @@ function buildApi() {
   platformRouter.use(require('./modules/platformBanner'));
   platformRouter.use(require('./modules/platformMail'));
   platformRouter.use(require('./modules/platformContract')); // modules du contrat, résiliation (avant platform : garde de réactivation)
+  platformRouter.use(require('./modules/schoolGroups').platformRouter); // rattachement des établissements aux groupes (superadmin)
   platformRouter.use(require('./modules/platform'));
   // Tableau de bord du superadmin (additif 2026-12) : agrégats de plateforme uniquement.
   platformRouter.use('/stats', require('./modules/statsHome'));
@@ -146,8 +147,8 @@ function buildApi() {
   scoped.use('/deliberations', gateRead('grades'), require('./modules/deliberations'));
   // Emploi du temps intelligent : disponibilités, volumes horaires, génération, publication.
   scoped.use('/timetable-planner', gateRead('timetable'), require('./modules/timetablePlanner'));
-  // Multi-établissements : groupes, consolidation, personnel partagé, transferts, stocks mutualisés.
-  scoped.use('/groups', require('./modules/schoolGroups'));
+  // Multi-établissements : groupes, consolidation, personnel partagé, transferts, stocks mutualisés (option du contrat « groups »).
+  scoped.use('/groups', gateRead('groups'), require('./modules/schoolGroups'));
   // LMS : cours en ligne, leçons, inscriptions, progression.
   scoped.use('/lms', gateRead('grades'), require('./modules/lms'));
   // Portefeuille scolaire : solde, crédits, débits, remboursements.
@@ -160,8 +161,8 @@ function buildApi() {
   scoped.use('/public-site', require('./modules/publicSite'));
   // Assistant de configuration guidé (18 étapes).
   scoped.use('/setup', require('./modules/setupWizard'));
-  // Intelligence : alertes, analyse comparative, performance enseignants, finance, RH, assistant IA.
-  scoped.use('/intelligence', require('./modules/intelligence'));
+  // Intelligence : alertes, analyse comparative, performance enseignants, finance, RH, assistant IA (option du contrat « intelligence »).
+  scoped.use('/intelligence', gateRead('intelligence'), require('./modules/intelligence'));
   // Sécurité : MFA, sessions révocables, sauvegardes et contrôle d'intégrité.
   scoped.use('/security', require('./modules/securityCenter'));
   // Préférences : thème et langue.
