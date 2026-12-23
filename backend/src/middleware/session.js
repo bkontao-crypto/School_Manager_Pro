@@ -9,6 +9,7 @@
 // un cookie envoyable en clair.
 
 const config = require('../config');
+const db = require('../utils/db');
 const { sessionCookie, clearSessionCookie } = require('../utils/cookies');
 
 const isSecure = (req) => !!req.secure || config.isProd;
@@ -27,9 +28,16 @@ function issueSessionCookie(req, res, next) {
   next();
 }
 
-// POST /auth/logout : efface le cookie (sans exiger de session valide : se déconnecter doit toujours fonctionner).
-// Limite connue : le jeton lui-même reste valable jusqu'à son expiration (pas de liste de révocation côté serveur).
-function logout(req, res) {
+// POST /auth/logout : efface le cookie et termine la session côté serveur (le jeton cesse d'être accepté).
+// Sans session valide, se déconnecter fonctionne quand même. Les anciens jetons sans identifiant de session
+// restent valables jusqu'à leur expiration.
+async function logout(req, res) {
+  if (req.user && req.user.sessionId) {
+    try {
+      await db.query('UPDATE user_sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL',
+        [req.user.sessionId, req.user.id]);
+    } catch (e) { console.error('[sessions] fin de session impossible :', e.message); }
+  }
   res.append('Set-Cookie', clearSessionCookie(isSecure(req)));
   res.setHeader('Cache-Control', 'no-store');
   res.json({ data: { logged_out: true } });

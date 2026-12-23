@@ -4,17 +4,23 @@
 //
 // Un consentement n'est jamais supprimé : le retrait le date (`withdrawn_at`), ce qui conserve la preuve.
 // Un seul consentement actif par (élève, type) — garanti par un index unique partiel en base.
+//
+// Contrôle d'accès (N-011) : le journal des consultations de mineurs (qui, quand, depuis quelle adresse) est réservé à
+// l'administrateur et au gérant. Les consentements « soins » (santé) ainsi que les notes et justificatifs des consentements
+// ne sont visibles que de l'administrateur et du gérant ; les autres rôles voient les autres types, sans notes.
 
 const express = require('express');
 const db = require('../utils/db');
 const { validate, isUuid } = require('../utils/validate');
 const { wrap, invalid, pageParams, HttpError } = require('../utils/http');
 const { requireWrite } = require('../utils/permissions');
+const { requireRole } = require('../middleware/auth');
 const { audit } = require('../utils/audit');
 
 const router = express.Router();
 
 const KINDS = ['image', 'sortie', 'soins', 'donnees', 'transport', 'autre'];
+const privileged = (req) => ['admin', 'gerant'].includes(req.user.role);
 
 const SELECT = `c.id, c.student_id, s.matricule, s.first_name || ' ' || s.last_name AS student_name,
   c.kind, c.granted, c.granted_by, c.relationship, c.evidence, c.granted_at, c.withdrawn_at, c.notes,
@@ -23,7 +29,7 @@ const SELECT = `c.id, c.student_id, s.matricule, s.first_name || ' ' || s.last_n
 const FROM = `consents c JOIN students s ON s.id = c.student_id AND s.tenant_id = c.tenant_id`;
 
 // Journal des consultations de dossiers de mineurs. Déclaré avant /:id pour ne pas être capté par lui.
-router.get('/access-log', wrap(async (req, res) => {
+router.get('/access-log', requireRole('admin', 'gerant'), wrap(async (req, res) => {
   const { values: f, errors } = validate(req.query, {
     student_id: { type: 'uuid' },
     user_id: { type: 'uuid' },
@@ -67,7 +73,9 @@ router.get('/summary', wrap(async (req, res) => {
       LIMIT 200`,
     [req.tenantId]
   );
-  res.json({ data: r.rows });
+  // Les consentements « soins » (santé) n'apparaissent pas dans la synthèse des autres rôles.
+  const rows = privileged(req) ? r.rows : r.rows.map((x) => ({ ...x, kinds: (x.kinds || []).filter((k) => k !== 'soins') }));
+  res.json({ data: rows });
 }));
 
 router.get('/', wrap(async (req, res) => {
@@ -79,6 +87,7 @@ router.get('/', wrap(async (req, res) => {
   if (errors.length) return invalid(res, errors);
   const where = ['c.tenant_id = $1'];
   const params = [req.tenantId];
+  if (!privileged(req)) where.push("c.kind <> 'soins'");
   if (f.student_id) { params.push(f.student_id); where.push(`c.student_id = $${params.length}`); }
   if (f.kind) { params.push(f.kind); where.push(`c.kind = $${params.length}`); }
   if (f.active !== undefined) where.push(f.active === '1' || f.active === 'true' ? 'c.withdrawn_at IS NULL' : 'c.withdrawn_at IS NOT NULL');
@@ -89,7 +98,8 @@ router.get('/', wrap(async (req, res) => {
               LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, [...params, limit, offset]),
     db.query(`SELECT count(*) AS total FROM ${FROM} WHERE ${clause}`, params)
   ]);
-  res.json({ data: rows.rows, meta: { total: Number(count.rows[0].total), limit, offset } });
+  const data = privileged(req) ? rows.rows : rows.rows.map((x) => ({ ...x, notes: null, evidence: null }));
+  res.json({ data, meta: { total: Number(count.rows[0].total), limit, offset } });
 }));
 
 router.post('/', requireWrite('consents'), wrap(async (req, res) => {
@@ -103,6 +113,7 @@ router.post('/', requireWrite('consents'), wrap(async (req, res) => {
     notes: { type: 'text', max: 1000, nullable: true }
   });
   if (errors.length) return invalid(res, errors);
+  if (values.kind === 'soins' && !privileged(req)) throw new HttpError(403, 'Les consentements de soins sont réservés à l’administrateur et au gérant.');
   const s = await db.query('SELECT 1 FROM students WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [values.student_id, req.tenantId]);
   if (!s.rows.length) throw new HttpError(422, 'Élève introuvable dans cet établissement.');
 
@@ -127,6 +138,10 @@ router.post('/:id/withdraw', requireWrite('consents'), wrap(async (req, res) => 
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
   const { values, errors } = validate(req.body || {}, { notes: { type: 'text', max: 1000, nullable: true } }, { partial: true });
   if (errors.length) return invalid(res, errors);
+  const kindRow = await db.query('SELECT kind FROM consents WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
+  if (kindRow.rows[0] && kindRow.rows[0].kind === 'soins' && !privileged(req)) {
+    throw new HttpError(403, 'Les consentements de soins sont réservés à l’administrateur et au gérant.');
+  }
   const r = await db.query(
     `UPDATE consents SET withdrawn_at = now(), notes = COALESCE($3, notes)
       WHERE id = $1 AND tenant_id = $2 AND withdrawn_at IS NULL RETURNING id`,

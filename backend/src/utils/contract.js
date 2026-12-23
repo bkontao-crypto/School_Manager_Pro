@@ -8,7 +8,9 @@ const MODULES = {
   periods: 'Périodes scolaires', notifications: 'Notifications',
   // Vie scolaire (Art. 22, 31, 34) et conformité (Art. 60, 71) : modules ajoutés par les lots v2.24.0 et v2.26.0.
   discipline: 'Discipline', events: 'Calendrier et événements', tickets: 'Tickets et incidents',
-  consents: 'Consentements et journal des mineurs'
+  consents: 'Consentements et journal des mineurs',
+  // Options commerciales (Art. 8) : multi-établissements et analyses avancées / assistant IA.
+  groups: 'Gestion multi-établissements', intelligence: 'Analyses avancées et assistant IA'
 };
 const MODULE_KEYS = Object.keys(MODULES);
 

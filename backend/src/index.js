@@ -54,6 +54,7 @@ function buildApi() {
   platformRouter.use(require('./modules/platformBanner'));
   platformRouter.use(require('./modules/platformMail'));
   platformRouter.use(require('./modules/platformContract')); // modules du contrat, résiliation (avant platform : garde de réactivation)
+  platformRouter.use(require('./modules/schoolGroups').platformRouter); // rattachement des établissements aux groupes (superadmin)
   platformRouter.use(require('./modules/platform'));
   // Tableau de bord du superadmin (additif 2026-12) : agrégats de plateforme uniquement.
   platformRouter.use('/stats', require('./modules/statsHome'));
@@ -67,8 +68,8 @@ function buildApi() {
 
   // Cloisonnement strict : une requête ne peut jamais désigner un autre établissement que celui du jeton.
   // Toute tentative (en-tête x-tenant-id, ?tenant_id=, corps tenant_id) est refusée explicitement.
+  // (Le webhook des opérateurs de paiement n'est plus ici : il est public et monté dans createApp.)
   scoped.use((req, res, next) => {
-    if (req.path.startsWith('/online-payments/webhook')) return next();
     const claimed = [req.headers['x-tenant-id'], req.query.tenant_id, req.query.tenantId,
       req.body && req.body.tenant_id, req.body && req.body.tenantId]
       .filter((v) => v !== undefined && v !== null && v !== '');
@@ -130,7 +131,7 @@ function buildApi() {
   // ---------------------------------------------------------------------------------------------
   // Accès et profils : 19 profils, droits par action, périmètres, validation hiérarchique.
   scoped.use('/access', require('./modules/access'));
-  // Paiement en ligne Orange Money / Moov Money (adaptateur configurable, webhook signé).
+  // Paiement en ligne Orange Money / Moov Money (adaptateur configurable ; le webhook signé est public, voir createApp).
   scoped.use('/online-payments', gateRead('payments'), require('./modules/onlinePayments'));
   // Notifications : modèles, file de reprise, fournisseurs, abonnements push.
   scoped.use('/notification-center', gateRead('notifications'), require('./modules/notificationCenter'));
@@ -146,8 +147,8 @@ function buildApi() {
   scoped.use('/deliberations', gateRead('grades'), require('./modules/deliberations'));
   // Emploi du temps intelligent : disponibilités, volumes horaires, génération, publication.
   scoped.use('/timetable-planner', gateRead('timetable'), require('./modules/timetablePlanner'));
-  // Multi-établissements : groupes, consolidation, personnel partagé, transferts, stocks mutualisés.
-  scoped.use('/groups', require('./modules/schoolGroups'));
+  // Multi-établissements : groupes, consolidation, personnel partagé, transferts, stocks mutualisés (option du contrat « groups »).
+  scoped.use('/groups', gateRead('groups'), require('./modules/schoolGroups'));
   // LMS : cours en ligne, leçons, inscriptions, progression.
   scoped.use('/lms', gateRead('grades'), require('./modules/lms'));
   // Portefeuille scolaire : solde, crédits, débits, remboursements.
@@ -160,8 +161,8 @@ function buildApi() {
   scoped.use('/public-site', require('./modules/publicSite'));
   // Assistant de configuration guidé (18 étapes).
   scoped.use('/setup', require('./modules/setupWizard'));
-  // Intelligence : alertes, analyse comparative, performance enseignants, finance, RH, assistant IA.
-  scoped.use('/intelligence', require('./modules/intelligence'));
+  // Intelligence : alertes, analyse comparative, performance enseignants, finance, RH, assistant IA (option du contrat « intelligence »).
+  scoped.use('/intelligence', gateRead('intelligence'), require('./modules/intelligence'));
   // Sécurité : MFA, sessions révocables, sauvegardes et contrôle d'intégrité.
   scoped.use('/security', require('./modules/securityCenter'));
   // Préférences : thème et langue.
@@ -184,6 +185,13 @@ function createApp() {
 
   app.use(securityHeaders);
   app.use(cors);
+
+  // Webhook des opérateurs de paiement : PUBLIC (l'opérateur n'a pas de jeton) et lu en octets bruts, donc monté
+  // AVANT l'analyseur JSON global ; l'authenticité est garantie par la signature HMAC de chaque établissement.
+  app.use('/api/online-payments/webhook',
+    rateLimit({ windowMs: 60 * 1000, max: config.rateLimitApiPerMinute }),
+    require('./modules/onlinePayments').webhookRouter);
+
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api', buildApi());

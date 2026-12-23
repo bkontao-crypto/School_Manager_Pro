@@ -7,6 +7,10 @@
 // Le jeton est lu dans l'en-tête « Authorization: Bearer » (comportement historique) ou, à défaut, dans le cookie
 // de session HttpOnly. Une requête authentifiée par cookie qui modifie des données doit passer la protection CSRF
 // (en-tête X-Requested-With et origine identique, voir utils/cookies.js).
+//
+// Sessions révocables : à la connexion, le jeton porte un identifiant de session (« sid ») lié à une ligne de user_sessions.
+// Une session révoquée (déconnexion, révocation, changement de mot de passe) n'est plus acceptée, même si le jeton n'a pas expiré.
+// Les anciens jetons sans « sid » restent acceptés jusqu'à leur expiration.
 
 const config = require('../config');
 const jwt = require('../utils/jwt');
@@ -35,7 +39,8 @@ function authenticate(req, res, next) {
         id: payload.sub,
         role: payload.role,
         tenantId: payload.tid || null,
-        name: payload.name || null
+        name: payload.name || null,
+        sessionId: payload.sid || null
       };
       req.tenantId = req.user.role === 'superadmin' ? null : req.user.tenantId;
       req.authVia = viaCookie ? 'cookie' : 'bearer';
@@ -59,13 +64,19 @@ function requireAuth(req, res, next) {
 
 // Vérifie en base, à chaque requête, que le compte existe toujours et est actif, et applique son rôle ACTUEL :
 // désactiver un compte ou changer son rôle prend effet immédiatement, sans attendre l'expiration du jeton.
+// Vérifie aussi que la session du jeton (« sid ») n'a pas été révoquée.
 async function requireActiveAccount(req, res, next) {
   try {
     const r = await db.query(
-      `SELECT u.role, u.tenant_id, u.is_active, t.status, t.license_end
-         FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [req.user.id]);
+      `SELECT u.role, u.tenant_id, u.is_active, t.status, t.license_end,
+              (SELECT (s.revoked_at IS NULL AND s.expires_at > now()) FROM user_sessions s
+                WHERE s.id = $2::uuid AND s.user_id = u.id) AS session_ok
+         FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [req.user.id, req.user.sessionId || null]);
     const u = r.rows[0];
     if (!u || !u.is_active) return res.status(401).json({ error: 'Compte désactivé ou introuvable.', code: 'invalid' });
+    if (req.user.sessionId && u.session_ok !== true) {
+      return res.status(401).json({ error: 'Session terminée ou révoquée, reconnectez-vous.', code: 'session_revoked' });
+    }
     req.user.role = u.role;
     if (u.role === 'superadmin') { req.tenantId = null; req.user.tenantId = null; }
     else {
