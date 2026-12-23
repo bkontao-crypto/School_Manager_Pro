@@ -210,10 +210,10 @@ router.patch('/:id', requireWrite('attendances'), wrap(async (req, res) => {
   let scopeSql = '';
   if (req.classScope !== null && req.classScope !== undefined) {
     params.push(req.classScope);
-    scopeSql = ` AND EXISTS (SELECT 1 FROM students s WHERE s.id = attendances.student_id AND s.tenant_id = attendances.tenant_id AND COALESCE(attendances.class_id, s.class_id) = ANY(${params.length}::uuid[]))`;
+    scopeSql = ` AND EXISTS (SELECT 1 FROM students s WHERE s.id = attendances.student_id AND s.tenant_id = attendances.tenant_id AND COALESCE(attendances.class_id, s.class_id) = ANY($${params.length}::uuid[]))`;
   }
   const r = await db.query(
-    `UPDATE attendances SET ${cols.map((c, i) => `${c} = ${i + 3}`).join(', ')}, updated_at = now()
+    `UPDATE attendances SET ${cols.map((c, i) => `${c} = $${i + 3}`).join(', ')}, updated_at = now()
       WHERE id = $1 AND tenant_id = $2${scopeSql}
       RETURNING id, student_id, class_id, date, status, notes, source, updated_at`,
     params
