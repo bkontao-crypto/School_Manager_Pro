@@ -72,7 +72,7 @@ function buildWhere(req) {
 // Prochains événements (30 jours), pour le tableau de bord et le portail parent.
 router.get('/upcoming', wrap(async (req, res) => {
   const params = [req.tenantId]; let scopeSql = '';
-  if (req.classScope !== null && req.classScope !== undefined) { params.push(req.classScope); scopeSql = ` AND (e.class_id IS NULL OR e.class_id = ANY(${params.length}::uuid[]))`; }
+  if (req.classScope !== null && req.classScope !== undefined) { params.push(req.classScope); scopeSql = ` AND (e.class_id IS NULL OR e.class_id = ANY($${params.length}::uuid[]))`; }
   const r = await db.query(
     `SELECT ${SELECT} FROM ${FROM}
       WHERE e.tenant_id = $1 AND e.starts_at >= now() AND e.starts_at < now() + INTERVAL '30 days'${scopeSql}
