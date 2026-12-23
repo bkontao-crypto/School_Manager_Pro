@@ -94,6 +94,14 @@ function classClause(classScope, classExpr, ph) {
   return `${classExpr} = ANY(${ph(classScope)}::uuid[])`;
 }
 
+// Refuse (404) l'accès à une classe hors périmètre.
+async function assertClassInScope(req, classId, module, { allowNull = false } = {}) {
+  const ids = await allowedClassIds(req, module);
+  if (ids === null) return;
+  if (!classId) { if (allowNull) return; throw new HttpError(404, 'Ressource introuvable.'); }
+  if (!ids.includes(classId)) throw new HttpError(404, 'Ressource introuvable.');
+}
+
 // Refuse (404, comme un élève inexistant) l'accès à un élève hors périmètre.
 async function assertStudentInScope(req, studentId, module) {
   const ids = await allowedClassIds(req, module);
@@ -102,4 +110,4 @@ async function assertStudentInScope(req, studentId, module) {
   if (!r.rows.length || !ids.includes(r.rows[0].class_id)) throw new HttpError(404, 'Élève introuvable.');
 }
 
-module.exports = { allowedClassIds, loadClassScope, classClause, assertStudentInScope };
+module.exports = { allowedClassIds, loadClassScope, classClause, assertClassInScope, assertStudentInScope };

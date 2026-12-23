@@ -13,6 +13,7 @@ const { requireRole } = require('../middleware/auth');
 const { requireWrite } = require('./permissions');
 const { audit } = require('./audit');
 const { sendCsv, EXPORT_MAX } = require('./csv');
+const { loadClassScope } = require('./scopes');
 
 function makeResource({
   entity,
@@ -30,10 +31,12 @@ function makeResource({
   create, // (req, values) : remplace l'INSERT générique (transactions, participants, etc.) ; doit renvoyer la ligne créée
   guard, // (req, values) : contrôle métier appelé avant création ; lève une HttpError pour refuser
   scope, // (req, ph) => clause SQL | null : périmètre de lecture (liste, décompte, export) ; ph(valeur) renvoie un paramètre $n
+  classScopeModule, // charge le périmètre de classe avant les routes
   afterCreate, // (req, row) : effet de bord non bloquant après création
   exportCsv // { filename, columns: [[clé, en-tête, format?]] } : GET /export.csv (mêmes filtres que la liste), tracé dans le journal d'audit
 }) {
   const router = express.Router();
+  if (classScopeModule) router.use(loadClassScope(classScopeModule));
 
   // Restriction de périmètre : ajoute la clause paramétrée renvoyée par scope(), le cas échéant.
   const applyScope = (req, params, where) => {
