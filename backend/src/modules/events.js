@@ -10,8 +10,10 @@ const { validate, isUuid } = require('../utils/validate');
 const { wrap, invalid, pageParams, HttpError } = require('../utils/http');
 const { requireWrite } = require('../utils/permissions');
 const { audit } = require('../utils/audit');
+const { loadClassScope, assertClassInScope, classClause } = require('../utils/scopes');
 
 const router = express.Router();
+router.use(loadClassScope('events'));
 
 const CATEGORIES = ['reunion', 'examen', 'sortie', 'vacances', 'ceremonie', 'autre'];
 const AUDIENCES = ['tous', 'enseignants', 'parents', 'eleves'];
@@ -62,16 +64,19 @@ function buildWhere(req) {
   if (f.category) { params.push(f.category); where.push(`e.category = $${params.length}`); }
   if (f.class_id) { params.push(f.class_id); where.push(`(e.class_id = $${params.length} OR e.class_id IS NULL)`); }
   if (f.audience) { params.push(f.audience); where.push(`(e.audience = $${params.length} OR e.audience = 'tous')`); }
+  const scoped = classClause(req.classScope, 'e.class_id', (value) => { params.push(value); return `$${params.length}`; });
+  if (scoped) where.push(`(e.class_id IS NULL OR ${scoped})`);
   return { where, params };
 }
 
 // Prochains événements (30 jours), pour le tableau de bord et le portail parent.
 router.get('/upcoming', wrap(async (req, res) => {
+  const params = [req.tenantId]; let scopeSql = '';
+  if (req.classScope !== null && req.classScope !== undefined) { params.push(req.classScope); scopeSql = ` AND (e.class_id IS NULL OR e.class_id = ANY($${params.length}::uuid[]))`; }
   const r = await db.query(
     `SELECT ${SELECT} FROM ${FROM}
-      WHERE e.tenant_id = $1 AND e.starts_at >= now() AND e.starts_at < now() + INTERVAL '30 days'
-      ORDER BY e.starts_at LIMIT 20`,
-    [req.tenantId]
+      WHERE e.tenant_id = $1 AND e.starts_at >= now() AND e.starts_at < now() + INTERVAL '30 days'${scopeSql}
+      ORDER BY e.starts_at LIMIT 20`, params
   );
   res.json({ data: r.rows });
 }));
@@ -93,6 +98,7 @@ async function checkClass(req, classId) {
   if (!classId) return;
   const c = await db.query('SELECT 1 FROM classes WHERE id = $1 AND tenant_id = $2', [classId, req.tenantId]);
   if (!c.rows.length) throw new HttpError(422, 'Classe introuvable dans cet établissement.');
+  await assertClassInScope(req, classId, 'events');
 }
 
 router.post('/', requireWrite('events'), wrap(async (req, res) => {
@@ -103,6 +109,7 @@ router.post('/', requireWrite('events'), wrap(async (req, res) => {
   if (endsAt && endsAt < startsAt) {
     throw new HttpError(400, 'Données invalides', { errors: [{ field: 'ends_at', message: 'La fin doit suivre le début' }] });
   }
+  if (!values.class_id && req.classScope !== null && req.classScope !== undefined) throw new HttpError(404, 'Ressource introuvable.');
   await checkClass(req, values.class_id);
   const r = await db.query(
     `INSERT INTO school_events (tenant_id, created_by, title, description, category, starts_at, ends_at, all_day, location, class_id, audience)
@@ -123,7 +130,14 @@ router.patch('/:id', requireWrite('events'), wrap(async (req, res) => {
   if (!cols.length) throw new HttpError(400, 'Aucun champ à modifier.');
   if (values.starts_at) values.starts_at = checkTimestamp(values.starts_at, 'starts_at');
   if (values.ends_at) values.ends_at = checkTimestamp(values.ends_at, 'ends_at');
-  if (values.class_id) await checkClass(req, values.class_id);
+  if (Object.prototype.hasOwnProperty.call(values, 'class_id')) {
+    if (!values.class_id && req.classScope !== null && req.classScope !== undefined) throw new HttpError(404, 'Ressource introuvable.');
+    if (values.class_id) await checkClass(req, values.class_id);
+  }
+  const existing = await db.query('SELECT class_id FROM school_events WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
+  if (!existing.rows.length) throw new HttpError(404, 'Événement introuvable.');
+  await assertClassInScope(req, existing.rows[0].class_id, 'events', { allowNull: true });
+  if (existing.rows[0].class_id === null && req.classScope !== null && req.classScope !== undefined) throw new HttpError(404, 'Événement introuvable.');
   const r = await db.query(
     `UPDATE school_events SET ${cols.map((c, i) => `${c} = $${i + 3}`).join(', ')}
       WHERE id = $1 AND tenant_id = $2 RETURNING id`,
@@ -137,6 +151,10 @@ router.patch('/:id', requireWrite('events'), wrap(async (req, res) => {
 
 router.delete('/:id', requireWrite('events'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
+  const existing = await db.query('SELECT class_id FROM school_events WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
+  if (!existing.rows.length) throw new HttpError(404, 'Événement introuvable.');
+  await assertClassInScope(req, existing.rows[0].class_id, 'events', { allowNull: true });
+  if (existing.rows[0].class_id === null && req.classScope !== null && req.classScope !== undefined) throw new HttpError(404, 'Événement introuvable.');
   const r = await db.query('DELETE FROM school_events WHERE id = $1 AND tenant_id = $2 RETURNING id', [req.params.id, req.tenantId]);
   if (!r.rows.length) throw new HttpError(404, 'Événement introuvable.');
   await audit(req, { action: 'event.delete', entity: 'school_event', entityId: req.params.id });

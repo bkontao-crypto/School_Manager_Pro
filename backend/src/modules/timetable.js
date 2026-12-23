@@ -8,8 +8,10 @@ const { HttpError, wrap } = require('../utils/http');
 const { isUuid } = require('../utils/validate');
 const { requireWrite } = require('../utils/permissions');
 const { audit } = require('../utils/audit');
+const { assertClassInScope, classClause } = require('../utils/scopes');
 
 async function createSlot(req, v) {
+  await assertClassInScope(req, v.class_id, 'timetable');
   if (v.end_time <= v.start_time) throw new HttpError(400, 'Données invalides', { errors: [{ field: 'end_time', message: 'L’heure de fin doit suivre l’heure de début' }] });
   const clash = await db.query(
     `SELECT class_id = $3 AS same_class, ($6::uuid IS NOT NULL AND teacher_id = $6::uuid) AS same_teacher
@@ -57,11 +59,16 @@ const router = makeResource({
     room: { type: 'string', max: 50 }
   },
   module: 'timetable',
+  classScopeModule: 'timetable',
+  scope: (req, ph) => classClause(req.classScope, 's.class_id', ph),
   create: createSlot
 });
 
 router.delete('/:id', requireWrite('timetable'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
+  const existing = await db.query('SELECT class_id FROM timetable_slots WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
+  if (!existing.rows.length) throw new HttpError(404, 'Créneau introuvable.');
+  await assertClassInScope(req, existing.rows[0].class_id, 'timetable');
   const r = await db.query('DELETE FROM timetable_slots WHERE id = $1 AND tenant_id = $2 RETURNING id', [req.params.id, req.tenantId]);
   if (!r.rows.length) throw new HttpError(404, 'Créneau introuvable.');
   await audit(req, { action: 'timetable_slot.delete', entity: 'timetable_slot', entityId: r.rows[0].id });

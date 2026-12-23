@@ -19,6 +19,7 @@ const { makeResource } = require('../utils/resource');
 const { isUuid } = require('../utils/validate');
 const { requireWrite, permissionsFor } = require('../utils/permissions');
 const { audit } = require('../utils/audit');
+const { assertClassInScope, classClause } = require('../utils/scopes');
 
 const MAX_MB = Number(process.env.DOCUMENT_MAX_MB) || 10;
 const STORAGE_DIR = path.resolve(process.env.DOCUMENTS_DIR || path.join(process.cwd(), 'storage', 'documents'));
@@ -64,7 +65,9 @@ const router = makeResource({
     class_id: { type: 'uuid', nullable: true },
     status: { type: 'enum', values: ['brouillon', 'publie', 'archive'] }
   },
-  module: 'documents'
+  module: 'documents',
+  classScopeModule: 'documents',
+  scope: (req, ph) => classClause(req.classScope, 'class_id', ph)
 });
 
 // Téléversement du fichier d'un document existant (une seule fois par document).
@@ -75,8 +78,9 @@ router.post('/:id/file', requireWrite('documents'), uploadOne, wrap(async (req, 
   const mime = detectType(buf, req.file.originalname);
   if (!mime) throw new HttpError(415, 'Type non autorisé : PDF, PNG ou JPEG uniquement, et le contenu doit correspondre à l’extension.');
 
-  const doc = await db.query('SELECT id, storage_name FROM documents WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
+  const doc = await db.query('SELECT id, storage_name, class_id FROM documents WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenantId]);
   if (!doc.rows.length) throw new HttpError(404, 'Document introuvable.');
+  await assertClassInScope(req, doc.rows[0].class_id, 'documents');
   if (doc.rows[0].storage_name) throw new HttpError(409, 'Un fichier est déjà joint à ce document. Créez un nouveau document pour un autre fichier.');
 
   const storageName = `${crypto.randomBytes(24).toString('hex')}.bin`;
@@ -108,11 +112,12 @@ router.post('/:id/file', requireWrite('documents'), uploadOne, wrap(async (req, 
 router.get('/:id/file', wrap(async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
   const r = await db.query(
-    'SELECT storage_name, original_name, mime_type, status FROM documents WHERE id = $1 AND tenant_id = $2',
+    'SELECT storage_name, original_name, mime_type, status, class_id FROM documents WHERE id = $1 AND tenant_id = $2',
     [req.params.id, req.tenantId]
   );
   const doc = r.rows[0];
   if (!doc || !doc.storage_name) throw new HttpError(404, 'Fichier introuvable.');
+  await assertClassInScope(req, doc.class_id, 'documents');
   if (doc.status !== 'publie') {
     const perms = await permissionsFor(req.tenantId, req.user.role);
     if (perms.documents !== 'write') throw new HttpError(404, 'Fichier introuvable.');

@@ -14,9 +14,20 @@ const { validate, isUuid } = require('../utils/validate');
 const { wrap, invalid, HttpError } = require('../utils/http');
 const { requireWrite } = require('../utils/permissions');
 const { audit } = require('../utils/audit');
+const { loadClassScope, assertClassInScope } = require('../utils/scopes');
 
 const router = express.Router();
+router.use(loadClassScope('timetable'));
 const write = requireWrite('timetable');
+async function ownTeacherId(req) {
+  if (!req.user || req.user.role !== 'teacher') return null;
+  const r = await db.query(`SELECT t.id FROM teachers t JOIN users u ON u.tenant_id = t.tenant_id AND lower(u.email) = lower(t.email) WHERE u.id = $1 AND t.tenant_id = $2 LIMIT 1`, [req.user.id, req.tenantId]);
+  return r.rows[0] ? r.rows[0].id : false;
+}
+async function assertOwnTeacher(req, teacherId) {
+  const own = await ownTeacherId(req);
+  if (own !== null && (!own || own !== teacherId)) throw new HttpError(404, 'Enseignant introuvable.');
+}
 
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 
@@ -24,6 +35,8 @@ router.get('/availability', wrap(async (req, res) => {
   const params = [req.tenantId];
   let where = 'a.tenant_id = $1';
   if (req.query.teacher_id && isUuid(req.query.teacher_id)) { params.push(req.query.teacher_id); where += ` AND a.teacher_id = $${params.length}`; }
+  const ownId = await ownTeacherId(req);
+  if (ownId !== null) { params.push(ownId || '00000000-0000-0000-0000-000000000000'); where += ` AND a.teacher_id = $${params.length}`; }
   const r = await db.query(
     `SELECT a.id, a.teacher_id, t.first_name || ' ' || t.last_name AS teacher_name, a.day_of_week, a.start_time, a.end_time, a.kind
        FROM teacher_availability a JOIN teachers t ON t.id = a.teacher_id AND t.tenant_id = a.tenant_id
@@ -40,6 +53,7 @@ router.post('/availability', write, wrap(async (req, res) => {
     kind: { type: 'enum', values: ['disponible', 'indisponible'], default: 'disponible' }
   });
   if (errors.length) return invalid(res, errors);
+  await assertOwnTeacher(req, values.teacher_id);
   if (values.end_time <= values.start_time) throw new HttpError(400, 'L\u2019heure de fin doit suivre l\u2019heure de début.');
   const t = await db.query('SELECT 1 FROM teachers WHERE id = $1 AND tenant_id = $2', [values.teacher_id, req.tenantId]);
   if (!t.rows.length) throw new HttpError(422, 'Enseignant introuvable.');
@@ -53,6 +67,12 @@ router.post('/availability', write, wrap(async (req, res) => {
 
 router.delete('/availability/:id', write, wrap(async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(400, 'Identifiant invalide.');
+  if (req.user.role === 'teacher') {
+    const ownId = await ownTeacherId(req);
+    if (!ownId) throw new HttpError(404, 'Disponibilité introuvable.');
+    const own = await db.query('SELECT 1 FROM teacher_availability WHERE id = $1 AND tenant_id = $2 AND teacher_id = $3', [req.params.id, req.tenantId, ownId]);
+    if (!own.rows.length) throw new HttpError(404, 'Disponibilité introuvable.');
+  }
   const r = await db.query('DELETE FROM teacher_availability WHERE id = $1 AND tenant_id = $2 RETURNING id', [req.params.id, req.tenantId]);
   if (!r.rows.length) throw new HttpError(404, 'Disponibilité introuvable.');
   await audit(req, { action: 'availability.delete', entity: 'teacher_availability', entityId: req.params.id });
@@ -60,10 +80,12 @@ router.delete('/availability/:id', write, wrap(async (req, res) => {
 }));
 
 router.get('/limits', wrap(async (req, res) => {
+  const ownId = await ownTeacherId(req); const params = [req.tenantId]; let where = 'l.tenant_id = $1';
+  if (ownId !== null) { params.push(ownId || '00000000-0000-0000-0000-000000000000'); where += ' AND l.teacher_id = $2'; }
   const r = await db.query(
     `SELECT l.teacher_id, t.first_name || ' ' || t.last_name AS teacher_name, l.max_weekly_hours::float8 AS max_weekly_hours
        FROM teacher_hour_limits l JOIN teachers t ON t.id = l.teacher_id AND t.tenant_id = l.tenant_id
-      WHERE l.tenant_id = $1 ORDER BY t.last_name`, [req.tenantId]);
+      WHERE ${where} ORDER BY t.last_name`, params);
   res.json({ data: r.rows });
 }));
 
@@ -73,6 +95,7 @@ router.put('/limits', write, wrap(async (req, res) => {
     max_weekly_hours: { type: 'number', required: true, min: 1, max: 60 }
   });
   if (errors.length) return invalid(res, errors);
+  await assertOwnTeacher(req, values.teacher_id);
   await db.query(
     `INSERT INTO teacher_hour_limits (tenant_id, teacher_id, max_weekly_hours) VALUES ($1, $2, $3)
      ON CONFLICT (tenant_id, teacher_id) DO UPDATE SET max_weekly_hours = EXCLUDED.max_weekly_hours`,
@@ -91,6 +114,8 @@ router.post('/generate', write, wrap(async (req, res) => {
   if (!slots.length) throw new HttpError(400, 'Aucun créneau à placer.');
   const cl = await db.query('SELECT 1 FROM classes WHERE id = $1 AND tenant_id = $2', [classId, req.tenantId]);
   if (!cl.rows.length) throw new HttpError(422, 'Classe introuvable.');
+  await assertClassInScope(req, classId, 'timetable');
+  const ownTeacher = await ownTeacherId(req);
 
   const existing = await db.query(
     `SELECT teacher_id, room, day_of_week, start_time, end_time FROM timetable_slots WHERE tenant_id = $1`, [req.tenantId]);
@@ -115,6 +140,7 @@ router.post('/generate', write, wrap(async (req, res) => {
     if (!(day >= 1 && day <= 7) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || end <= start) {
       rejected.push({ slot: s, reason: 'Créneau invalide.' }); continue;
     }
+    if (ownTeacher !== null && (!ownTeacher || teacher !== ownTeacher)) { rejected.push({ slot: s, reason: 'Enseignant hors de votre périmètre.' }); continue; }
     if (teacher) {
       const blocked = avail.rows.some((a) => a.teacher_id === teacher && Number(a.day_of_week) === day && a.kind === 'indisponible'
         && overlaps(start, end, String(a.start_time).slice(0, 5), String(a.end_time).slice(0, 5)));
@@ -141,13 +167,17 @@ router.get('/conflicts', wrap(async (req, res) => {
          ON a.tenant_id = b.tenant_id AND a.id < b.id AND a.day_of_week = b.day_of_week
         AND a.start_time < b.end_time AND b.start_time < a.end_time
         AND ((a.teacher_id IS NOT NULL AND a.teacher_id = b.teacher_id) OR (a.room IS NOT NULL AND a.room = b.room))
-      WHERE a.tenant_id = $1 LIMIT 200`, [req.tenantId]);
+      WHERE a.tenant_id = $1
+        AND ($2::uuid[] IS NULL OR (a.class_id = ANY($2::uuid[]) AND b.class_id = ANY($2::uuid[])))
+      LIMIT 200`, [req.tenantId, req.classScope === null || req.classScope === undefined ? null : req.classScope]);
   res.json({ data: r.rows });
 }));
 
 router.post('/publish', write, wrap(async (req, res) => {
   const classId = req.body && req.body.class_id;
   if (classId && !isUuid(classId)) throw new HttpError(400, 'Identifiant de classe invalide.');
+  if (req.classScope !== null && req.classScope !== undefined && !classId) throw new HttpError(404, 'Publication introuvable.');
+  if (classId) await assertClassInScope(req, classId, 'timetable');
   const prev = await db.query(
     'SELECT COALESCE(MAX(version), 0) AS v FROM timetable_publications WHERE tenant_id = $1 AND class_id IS NOT DISTINCT FROM $2',
     [req.tenantId, classId || null]);
@@ -161,12 +191,13 @@ router.post('/publish', write, wrap(async (req, res) => {
 }));
 
 router.get('/publications', wrap(async (req, res) => {
+  const params = [req.tenantId]; let where = 'p.tenant_id = $1';
+  if (req.classScope !== null && req.classScope !== undefined) { params.push(req.classScope); where += ' AND p.class_id = ANY($2::uuid[])'; }
   const r = await db.query(
     `SELECT p.id, p.class_id, c.name AS class_name, p.version, p.published_at, p.note, u.full_name AS published_by_name
-       FROM timetable_publications p
-       LEFT JOIN classes c ON c.id = p.class_id AND c.tenant_id = p.tenant_id
+       FROM timetable_publications p LEFT JOIN classes c ON c.id = p.class_id AND c.tenant_id = p.tenant_id
        LEFT JOIN users u ON u.id = p.published_by AND u.tenant_id = p.tenant_id
-      WHERE p.tenant_id = $1 ORDER BY p.published_at DESC LIMIT 100`, [req.tenantId]);
+      WHERE ${where} ORDER BY p.published_at DESC LIMIT 100`, params);
   res.json({ data: r.rows });
 }));
 
