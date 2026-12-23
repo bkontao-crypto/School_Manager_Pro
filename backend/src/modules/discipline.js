@@ -56,7 +56,7 @@ function buildWhere(req) {
 
   const where = ['d.tenant_id = $1'];
   const params = [req.tenantId];
-  const scope = classClause(req.classScope, 's.class_id', (value) => { params.push(value); return `${params.length}`; });
+  const scope = classClause(req.classScope, 's.class_id', (value) => { params.push(value); return `$${params.length}`; });
   if (scope) where.push(scope);
   const eq = { student_id: 'd.student_id', class_id: 'd.class_id', status: 'd.status', severity: 'd.severity', category: 'd.category' };
   for (const [name, column] of Object.entries(eq)) {
