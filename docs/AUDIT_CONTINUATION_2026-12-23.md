@@ -52,19 +52,19 @@ Aucune migration n'est ajoutée : les tables et relations déjà existantes sont
 
 ## 4. Validation automatisée
 
-Le dépôt ne possédait pas de workflow CI sur `main` au début de cette reprise. Une PR indépendante a été créée :
+Le workflow GitHub Actions `.github/workflows/tests.yml` est inclus dans la PR #18 et a été exécuté avec PostgreSQL 16.
 
-**PR #19 :** https://github.com/bkontao-crypto/School_Manager_Pro/pull/19  
-**Objet :** installer Node.js 22, PostgreSQL 16, lancer `npm ci`, `npm test`, `npm run test:integration` et `npm run build:css`.
+**Résultat vérifié sur le commit `68a56b33e6acd33e110dc5d76f723201c90384f1` :**
+- `npm test` : 54 réussis, 0 échec.
+- `npm run test:integration` : 177 réussis, 0 échec, 0 ignoré.
+- `npm run build:css` : réussi.
+- Exécution GitHub Actions #22 : succès.
 
-La PR #19 ne modifie aucun code métier ni migration. Elle doit être fusionnée dans la branche de base avant que GitHub puisse déclencher ce workflow sur les autres PR.
+La PR #19 avait été créée séparément pour introduire le workflow CI. Le workflow présent dans la PR #18 a toutefois suffi à exécuter et valider cette branche ; la PR #19 est donc désormais redondante et ne doit pas être fusionnée sans vérifier son diff courant.
 
-Vérifications statiques effectuées sur la branche de correction :
-- parsing JavaScript réussi pour `scopes.js`, `attendances.js`, `discipline.js`, `students.js` et `tests/integration/api.test.js` ;
-- parsing JSON réussi pour `package.json` et `package-lock.json` ;
-- versions `package.json`, `package-lock.json` et `packages[""].version` alignées sur `2.27.0`.
+Les fichiers JavaScript modifiés ont également passé le parsing statique. Aucune migration SQL n'a été ajoutée.
 
-**Non exécuté à ce stade :** tests unitaires, tests PostgreSQL, build CSS, démarrage réel du serveur et recette navigateur. Aucune fonctionnalité de cette PR n'est déclarée validée avant ces exécutions.
+**Non couvert par cette CI :** démarrage sur la configuration de production, recette navigateur, affichage responsive, intégrations réelles SMS/SMTP/paiement et vérification du site déployé.
 
 ## 5. Périmètres restant à auditer
 
@@ -87,10 +87,10 @@ L'audit doit vérifier si les enseignants peuvent consulter des données hors de
 
 ## 7. Ordre de poursuite
 
-1. Faire fusionner la PR #19 après revue, pour activer la CI.
-2. Faire exécuter la CI sur la PR #18 et corriger tous les échecs.
+1. Faire relire la PR #18 et valider sa politique de périmètre enseignant.
+2. Conserver la PR #18 non fusionnée jusqu'à l'accord explicite du responsable du dépôt.
 3. Revoir les permissions des modules emploi du temps, LMS, documents et événements.
-4. Valider les changements par tests d'intégration et tests négatifs.
+4. Ajouter des tests d'intégration et tests négatifs pour chaque surface auditée.
 5. Poursuivre l'audit UI/UX et la recette du site déployé.
 6. Mettre à jour le suivi fonctionnel uniquement sur la base de preuves vérifiées.
 
