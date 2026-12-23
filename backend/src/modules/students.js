@@ -80,6 +80,12 @@ router.get('/export.csv', wrap(async (req, res) => {
        LEFT JOIN LATERAL (SELECT p.first_name || ' ' || p.last_name AS name, p.phone, p.email FROM student_parents sp JOIN parents p ON p.id = sp.parent_id AND p.tenant_id = sp.tenant_id
                            WHERE sp.student_id = s.id AND sp.tenant_id = s.tenant_id ORDER BY sp.is_primary DESC, p.last_name LIMIT 1) g ON TRUE
       WHERE ${where.join(' AND ')} ORDER BY s.last_name, s.first_name LIMIT ${EXPORT_MAX}`, params);
+  // Même règle de confidentialité que le dossier individuel (N-014) : un export ne doit pas réexposer les contacts masqués.
+  if (req.user.role === 'teacher' || req.user.role === 'staff') {
+    for (const row of rows.rows) row.guardian_email = null;
+  } else if (req.user.role === 'user') {
+    for (const row of rows.rows) { row.guardian_phone = null; row.guardian_email = null; }
+  }
   await audit(req, { action: 'student.export', entity: 'student', details: { rows: rows.rows.length } });
   sendCsv(res, 'eleves.csv', [['matricule', 'Matricule'], ['last_name', 'Nom'], ['first_name', 'Prénom'], ['date_of_birth', 'Date de naissance'], ['gender', 'Genre'], ['status', 'Statut'], ['class_name', 'Classe'], ['class_level', 'Niveau'], ['school_year', 'Année scolaire'], ['address', 'Adresse'], ['emergency_phone', 'Téléphone d’urgence'], ['guardian', 'Responsable principal'], ['guardian_phone', 'Téléphone responsable'], ['guardian_email', 'E-mail responsable']], rows.rows);
 }));

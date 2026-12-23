@@ -11,11 +11,12 @@ const { validate, isUuid } = require('../utils/validate');
 const { wrap, invalid, HttpError } = require('../utils/http');
 const { requireWrite } = require('../utils/permissions');
 const { audit } = require('../utils/audit');
+const { loadClassScope, classClause } = require('../utils/scopes');
 
 const STATUSES = ['present', 'absent', 'late', 'justified'];
 const MAX_BATCH = 500;
 
-const router = makeResource({
+const resource = makeResource({
   entity: 'attendance',
   table: 'attendances',
   from: `attendances a JOIN students s ON s.id = a.student_id AND s.tenant_id = a.tenant_id`,
@@ -36,8 +37,24 @@ const router = makeResource({
     notes: { type: 'text', max: 500, nullable: true }
   },
   module: 'attendances',
+  scope: (req, ph) => classClause(req.classScope, 'COALESCE(a.class_id, s.class_id)', ph),
+  guard: async (req, values) => {
+    if (req.classScope !== null && req.classScope !== undefined) {
+      const student = await db.query('SELECT class_id FROM students WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [values.student_id, req.tenantId]);
+      if (!student.rows.length || !req.classScope.includes(student.rows[0].class_id)) {
+        throw new HttpError(403, 'Cet élève est hors de votre périmètre.');
+      }
+      if (values.class_id && !req.classScope.includes(values.class_id)) {
+        throw new HttpError(403, 'Cette classe est hors de votre périmètre.');
+      }
+    }
+  },
   afterCreate: (req, row) => (row.status === 'absent' ? require('../utils/notify').notifyAbsence(req.tenantId, row.student_id, row.date) : null)
 });
+
+const router = express.Router();
+router.use(loadClassScope('attendances'));
+router.use(resource);
 
 const SYNC_ENTRY = {
   client_id: { type: 'uuid', required: true },
@@ -69,7 +86,9 @@ router.post('/sync', requireWrite('attendances'), wrap(async (req, res) => {
   const studentIds = [...new Set(entries.map((e) => e && e.student_id).filter((v) => isUuid(v)))];
   const allowed = new Set();
   if (studentIds.length) {
-    const q = await db.query('SELECT id FROM students WHERE tenant_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[])', [req.tenantId, studentIds]);
+    const q = req.classScope !== null && req.classScope !== undefined
+      ? await db.query('SELECT id FROM students WHERE tenant_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[]) AND class_id = ANY($3::uuid[])', [req.tenantId, studentIds, req.classScope])
+      : await db.query('SELECT id FROM students WHERE tenant_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[])', [req.tenantId, studentIds]);
     q.rows.forEach((r) => allowed.add(r.id));
   }
 
@@ -88,6 +107,11 @@ router.post('/sync', requireWrite('attendances'), wrap(async (req, res) => {
     if (Number.isNaN(observed.getTime())) {
       rejected += 1;
       results.push({ key: values.client_id, outcome: 'rejected', errors: [{ field: 'observed_at', message: 'Horodatage invalide' }] });
+      continue;
+    }
+    if (req.classScope !== null && req.classScope !== undefined && values.class_id && !req.classScope.includes(values.class_id)) {
+      rejected += 1;
+      results.push({ key: values.client_id, outcome: 'rejected', errors: [{ field: 'class_id', message: 'Classe hors de votre périmètre' }] });
       continue;
     }
     if (!allowed.has(values.student_id)) {
@@ -179,11 +203,20 @@ router.patch('/:id', requireWrite('attendances'), wrap(async (req, res) => {
   if (errors.length) return invalid(res, errors);
   const cols = Object.keys(values);
   if (!cols.length) throw new HttpError(400, 'Aucun champ à modifier.');
+  if (req.classScope !== null && req.classScope !== undefined && values.class_id && !req.classScope.includes(values.class_id)) {
+    throw new HttpError(403, 'Cette classe est hors de votre périmètre.');
+  }
+  const params = [req.params.id, req.tenantId, ...cols.map((c) => values[c])];
+  let scopeSql = '';
+  if (req.classScope !== null && req.classScope !== undefined) {
+    params.push(req.classScope);
+    scopeSql = ` AND EXISTS (SELECT 1 FROM students s WHERE s.id = attendances.student_id AND s.tenant_id = attendances.tenant_id AND COALESCE(attendances.class_id, s.class_id) = ANY($${params.length}::uuid[]))`;
+  }
   const r = await db.query(
     `UPDATE attendances SET ${cols.map((c, i) => `${c} = $${i + 3}`).join(', ')}, updated_at = now()
-      WHERE id = $1 AND tenant_id = $2
+      WHERE id = $1 AND tenant_id = $2${scopeSql}
       RETURNING id, student_id, class_id, date, status, notes, source, updated_at`,
-    [req.params.id, req.tenantId, ...cols.map((c) => values[c])]
+    params
   );
   if (!r.rows.length) throw new HttpError(404, 'Présence introuvable.');
   await audit(req, { action: 'attendance.update', entity: 'attendance', entityId: req.params.id, details: { fields: cols } });
@@ -195,8 +228,8 @@ router.get('/sync/status', wrap(async (req, res) => {
   const r = await db.query(
     `SELECT b.id, b.received_at, b.entries_total, b.entries_applied, b.entries_conflict, b.entries_rejected, u.full_name AS user_name
        FROM attendance_sync_batches b LEFT JOIN users u ON u.id = b.user_id AND u.tenant_id = b.tenant_id
-      WHERE b.tenant_id = $1 ORDER BY b.received_at DESC LIMIT 10`,
-    [req.tenantId]
+      WHERE b.tenant_id = $1 AND ($2::uuid IS NULL OR b.user_id = $2) ORDER BY b.received_at DESC LIMIT 10`,
+    [req.tenantId, req.user.role === 'teacher' ? req.user.id : null]
   );
   res.json({ data: r.rows });
 }));

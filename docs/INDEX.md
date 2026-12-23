@@ -18,7 +18,7 @@ Objectif : éviter de relire tout le dossier `docs/`. Lire d'abord `ETAT_ACTUEL.
 | Isolation multi-établissements | `PHASE1_AUDIT_ISOLATION.md` |
 | Tests | `PLAN_TESTS.md` ; rapports : `RAPPORT_TESTS_PHASE1.md` (volumineux, à lire par extrait) |
 | Installation, sauvegarde, déploiement | `DEPLOIEMENT_WINDOWS.md`, `SAUVEGARDE_RESTAURATION.md` |
-| Audit | `AUDIT_SUIVI.md`, `AUDIT_CODE_2026-12-06.md` |
+| Audit | `AUDIT_CONTINUATION_2026-12-23.md` (état actuel et corrections en cours), `AUDIT_SUIVI.md`, `AUDIT_CODE_2026-12-06.md` (historiques) |
 
 ## Historique (ne pas relire sans raison)
 - `CHANGELOG.md` (volumineux) : lire seulement l'entrée de la version concernée.
