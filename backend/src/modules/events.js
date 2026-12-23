@@ -63,8 +63,8 @@ function buildWhere(req) {
   if (f.to) { params.push(f.to); where.push(`e.starts_at < ($${params.length}::date + INTERVAL '1 day')`); }
   if (f.category) { params.push(f.category); where.push(`e.category = $${params.length}`); }
   if (f.class_id) { params.push(f.class_id); where.push(`(e.class_id = $${params.length} OR e.class_id IS NULL)`); }
-  if (f.audience) { params.push(f.audience); where.push(`(e.audience = ${params.length} OR e.audience = 'tous')`); }
-  const scoped = classClause(req.classScope, 'e.class_id', (value) => { params.push(value); return `${params.length}`; });
+  if (f.audience) { params.push(f.audience); where.push(`(e.audience = $${params.length} OR e.audience = 'tous')`); }
+  const scoped = classClause(req.classScope, 'e.class_id', (value) => { params.push(value); return `$${params.length}`; });
   if (scoped) where.push(`(e.class_id IS NULL OR ${scoped})`);
   return { where, params };
 }

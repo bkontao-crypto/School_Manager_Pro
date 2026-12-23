@@ -34,9 +34,9 @@ const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 router.get('/availability', wrap(async (req, res) => {
   const params = [req.tenantId];
   let where = 'a.tenant_id = $1';
-  if (req.query.teacher_id && isUuid(req.query.teacher_id)) { params.push(req.query.teacher_id); where += ` AND a.teacher_id = ${params.length}`; }
+  if (req.query.teacher_id && isUuid(req.query.teacher_id)) { params.push(req.query.teacher_id); where += ` AND a.teacher_id = $${params.length}`; }
   const ownId = await ownTeacherId(req);
-  if (ownId !== null) { params.push(ownId || '00000000-0000-0000-0000-000000000000'); where += ` AND a.teacher_id = ${params.length}`; }
+  if (ownId !== null) { params.push(ownId || '00000000-0000-0000-0000-000000000000'); where += ` AND a.teacher_id = $${params.length}`; }
   const r = await db.query(
     `SELECT a.id, a.teacher_id, t.first_name || ' ' || t.last_name AS teacher_name, a.day_of_week, a.start_time, a.end_time, a.kind
        FROM teacher_availability a JOIN teachers t ON t.id = a.teacher_id AND t.tenant_id = a.tenant_id

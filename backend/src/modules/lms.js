@@ -30,7 +30,7 @@ router.get('/courses', wrap(async (req, res) => {
   const { limit, offset } = pageParams(req.query);
   const params = [req.tenantId];
   let where = 'c.tenant_id = $1';
-  const scoped = courseScopeClause(req, 'c', (value) => { params.push(value); return `${params.length}`; });
+  const scoped = courseScopeClause(req, 'c', (value) => { params.push(value); return `$${params.length}`; });
   if (scoped) where += ` AND ${scoped}`;
   if (['brouillon', 'publie', 'archive'].includes(req.query.status)) { params.push(req.query.status); where += ` AND c.status = $${params.length}`; }
   if (req.query.class_id && isUuid(req.query.class_id)) { params.push(req.query.class_id); where += ` AND c.class_id = $${params.length}`; }
